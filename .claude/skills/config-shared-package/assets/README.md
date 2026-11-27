@@ -185,7 +185,7 @@ interface CrudRepository<T extends Entity<any, any>>
   extends CreateRepository<T>, UpdateRepository<T>, FindByIdRepository<T>, DeleteRepository {}
 ```
 
-`TransactionManager<CTX>` abstrai transações: `runInTransaction(fn)` injeta um `TransactionContext` na operação sem expor o ORM.
+`TransactionManager<CTX>` abstrai o escopo transacional do banco: `runInTransaction(fn)` injeta um `TransactionContext` na operação sem expor o ORM.
 
 ---
 
