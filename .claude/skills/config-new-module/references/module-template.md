@@ -46,12 +46,7 @@ Generate a new module deterministically in three areas of the monorepo:
 - The new module is also added as a dependency to backend and frontend:
   - `<backendAppPath>/package.json` -> `<scope>/<module-name>: "*"`
   - `<frontendAppPath>/package.json` -> `<scope>/<module-name>: "*"`
-- Namespace precedence:
-  - `--scope`
-  - `PROJECT_NAMESPACE` or `SKILLS_NAMESPACE`
-  - `.claude/skills/.env/skills.config.local.json`
-  - `.claude/skills/.env/skills.config.json`
-  - fallback from `packages/shared/package.json`
+- Namespace (`<scope>`): the `namespace` answer `/new-project` stored in `.claude/skills/.env/skills.config.json`. When it is not set, the script fails with `namespace is not set in .claude/skills/.env/skills.config.json; run /new-project`; it never guesses.
 - Default scripts:
   - `dev: tsc --watch`
   - `build: tsc`
@@ -80,10 +75,10 @@ Generate a new module deterministically in three areas of the monorepo:
 - The dashboard page renders the dashboard component; the module route (`page.tsx`) renders the dashboard page.
 - Menu registration appends `{ id, labelKey: 'navigation.items.<module-name>', href: '/<module-name>', icon, match: 'prefix' }` to the end of the first section's `items` array, with a generic keyword-rule `lucide-react` icon (default `Boxes`) imported at the top of the file.
 - Registration is idempotent (never duplicates `/<module-name>`) and never reorders or rewrites existing items. Failing to find `NAVIGATION_SECTIONS` is non-fatal (`[RISK]` log).
+- `navigation.items.<module-name>` is written to every locale file whether or not the menu entry was added, because the dashboard always reads it. No locale file at all is a `[RISK]` log.
 - Menu labels are message keys; the default text is the module name in Title Case and the agent translates it in each locale file after the run.
 - Frontend folders and files are lowercase kebab-case; components end in `.component.tsx`, inner pages in `.page.tsx` (see `.claude/rules/naming.md`).
 
 ## Flags
 
-- `--scope <@namespace>` forces an explicit namespace.
 - `--force` overwrites the module's package/backend/frontend directories.

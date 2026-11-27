@@ -27,22 +27,16 @@ All work is done by a cross-platform Node script. Namespace and default paths co
    ```
 
 3. Check the output against the Output Contract below, then review/translate the new `navigation.items.<module-name>` message in every locale file.
-4. If the log shows `[RISK]` for the navigation menu (`NAVIGATION_SECTIONS` not found), tell the user the module was created but not added to the menu.
+4. If the log shows `[RISK]` for the navigation menu (`NAVIGATION_SECTIONS` not found), tell the user the module was created but not added to the menu. The `navigation.items.<module-name>` key is written to the locale files either way; a `[RISK]` that no locale file exists means the dashboard title has no message yet.
 
 ## Commands
 
 ```bash
-# Explicit namespace via environment variable
-PROJECT_NAMESPACE=@namespace node .claude/skills/config-new-module/scripts/create-module.mjs <module-name>
-
-# Explicit namespace via flag
-node .claude/skills/config-new-module/scripts/create-module.mjs <module-name> --scope @namespace
-
 # Overwrite existing module directories
 node .claude/skills/config-new-module/scripts/create-module.mjs <module-name> --force
 ```
 
-Namespace precedence: `--scope` > `PROJECT_NAMESPACE`/`SKILLS_NAMESPACE` > `skills.config.local.json` > `skills.config.json` > `packages/shared/package.json`.
+The package scope is the `namespace` answer stored by `/new-project` in `.claude/skills/.env/skills.config.json`. When it is not set, the script stops with `namespace is not set in .claude/skills/.env/skills.config.json; run /new-project`.
 
 ## Output Contract
 
@@ -68,7 +62,7 @@ And updates:
 
 - `<backendAppPath>/src/app.module.ts` — imports and registers `<ModuleName>Module`.
 - `<frontendAppPath>/src/app/(private)/layout.tsx` (or `src/app/layout.tsx` as fallback) — appends the module to `NAVIGATION_SECTIONS` and ensures the `lucide-react` icon import.
-- `<frontendAppPath>/messages/<locale>.json` — adds `navigation.items.<module-name>` when missing.
+- `<frontendAppPath>/messages/<locale>.json` — adds `navigation.items.<module-name>` when missing, whether or not the menu entry was added.
 - `<backendAppPath>/package.json` and `<frontendAppPath>/package.json` — add the `<scope>/<module-name>` dependency.
 
 See `references/module-template.md` for the full contract of each generated file.

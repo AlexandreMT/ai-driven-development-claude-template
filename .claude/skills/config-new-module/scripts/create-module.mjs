@@ -3,29 +3,29 @@
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { resolveNamespace, resolveSkillPaths } from '../../utils/resolve-skill-config.mjs';
+import { resolveSkillPaths } from '../../utils/resolve-skill-config.mjs';
+import { requireProjectAnswer } from '../../utils/project-answers.mjs';
 import { createSkillRunLogger } from '../../utils/skill-run-log.mjs';
 import { createSkillRunOps } from '../../utils/skill-run-ops.mjs';
-import { listLocaleFiles, setMessageIfMissing } from '../../utils/message-files.mjs';
 import { moduleTestDependencies } from './module-test-dependencies.mjs';
 import { projectRange } from '../../utils/version-check.mjs';
-import { addNavigationEntry, renderDashboardComponent, resolveMenuIcon, toMenuLabel } from './navigation.mjs';
+import { addNavigationEntry, renderDashboardComponent, resolveMenuIcon, writeNavigationMessages } from './navigation.mjs';
 
 let activeRunOps = null;
 
 function usage() {
   console.log(`Usage:
-  node create-module.mjs <module-name> [--scope @namespace] [--force]
+  node create-module.mjs <module-name> [--force]
+
+The package scope is the namespace /new-project stored in .claude/skills/.env/skills.config.json.
 
 Examples:
   node create-module.mjs tasks
-  node create-module.mjs projects --scope @namespace
   node create-module.mjs members --force`);
 }
 
 function parseArgs(argv) {
   let moduleName = '';
-  let scope = '';
   let force = false;
 
   for (let i = 0; i < argv.length; i += 1) {
@@ -41,16 +41,6 @@ function parseArgs(argv) {
       continue;
     }
 
-    if (arg === '--scope') {
-      const value = argv[i + 1];
-      if (!value) {
-        throw new Error('Missing value for --scope');
-      }
-      scope = value;
-      i += 1;
-      continue;
-    }
-
     if (arg.startsWith('-')) {
       throw new Error(`Unknown option: ${arg}`);
     }
@@ -61,7 +51,7 @@ function parseArgs(argv) {
     moduleName = arg;
   }
 
-  return { moduleName, scope, force };
+  return { moduleName, force };
 }
 
 function validateModuleName(name) {
@@ -85,9 +75,10 @@ function toPosixPath(value) {
   return value.replace(/\\/g, '/');
 }
 
-// Registers the module in `NAVIGATION_SECTIONS` (private group layout) and adds its label key to every
-// locale file. Structural failures are non-fatal (logged as risks) so module creation is not aborted.
-async function ensureFrontendNavigationMenuEntry({ navigationLayoutPath, frontendDir, moduleName, logger }) {
+// Registers the module in `NAVIGATION_SECTIONS` (private group layout). Structural failures are
+// non-fatal (logged as risks) so module creation is not aborted. The label key is written apart
+// (writeNavigationMessages), whatever happens here.
+async function ensureFrontendNavigationMenuEntry({ navigationLayoutPath, moduleName, logger }) {
   if (!(await pathExists(navigationLayoutPath))) {
     logger.risk(`Navigation layout not found; menu registration skipped: ${navigationLayoutPath}`);
     return;
@@ -108,18 +99,6 @@ async function ensureFrontendNavigationMenuEntry({ navigationLayoutPath, fronten
 
   await writeFile(navigationLayoutPath, result.source);
   logger.step(`Navigation menu updated with module ${moduleName} (${icon}): ${navigationLayoutPath}`);
-
-  const messageKey = `navigation.items.${moduleName}`;
-  const changedFiles = [];
-  for (const locale of await listLocaleFiles(frontendDir)) {
-    const messagesPath = path.join(frontendDir, 'messages', `${locale}.json`);
-    if (await setMessageIfMissing(messagesPath, messageKey, toMenuLabel(moduleName))) {
-      changedFiles.push(messagesPath);
-    }
-  }
-  if (changedFiles.length > 0) {
-    logger.ai(`review/translate ${messageKey} in ${changedFiles.join(', ')}`);
-  }
 }
 
 async function pathExists(targetPath) {
@@ -239,7 +218,7 @@ async function main() {
       logger,
       dryRun: false,
     });
-    const { moduleName, scope: scopeArg, force } = parseArgs(process.argv.slice(2));
+    const { moduleName, force } = parseArgs(process.argv.slice(2));
 
     if (!moduleName) {
       usage();
@@ -292,26 +271,17 @@ async function main() {
       'layout.tsx',
     );
 
-    let sharedScopeFromPackage = '';
     let sharedDevDependencies = {};
     try {
       const sharedPkg = await readJson(sharedPackageJsonPath);
       sharedDevDependencies = sharedPkg?.devDependencies ?? {};
-      const sharedName = sharedPkg?.name;
-      if (typeof sharedName === 'string' && sharedName.includes('/')) {
-        sharedScopeFromPackage = sharedName.split('/')[0];
-      }
     } catch (error) {
       if (error && error.code !== 'ENOENT') {
         throw new Error(`Invalid shared package file at ${sharedPackageJsonPath}: ${error.message}`);
       }
     }
 
-    const { scope } = await resolveNamespace({
-      rootDir,
-      cliScope: scopeArg,
-      fallbackScope: sharedScopeFromPackage,
-    });
+    const scope = await requireProjectAnswer(rootDir, 'namespace');
     logger.step(`Namespace resolved: ${scope}.`);
 
     const packageName = `${scope}/${moduleName}`;
@@ -557,10 +527,10 @@ export * from "./pages/dashboard.page";
     logger.step(`created file: ${frontendAppRoutePagePath}`);
     await ensureFrontendNavigationMenuEntry({
       navigationLayoutPath: frontendNavigationLayoutPath,
-      frontendDir: path.join(rootDir, frontendAppPath),
       moduleName,
       logger,
     });
+    await writeNavigationMessages({ frontendDir: path.join(rootDir, frontendAppPath), moduleName, logger });
     logger.step(`Frontend structure created in ${frontendModuleDir}.`);
 
     await ensurePackageDependency({

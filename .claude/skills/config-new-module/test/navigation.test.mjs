@@ -59,3 +59,39 @@ test('dashboard component reads its title from the message file', () => {
   assert.doesNotMatch(source, /Project Tasks/);
   assert.doesNotMatch(source, /async /);
 });
+
+const fakeLogger = () => {
+  const lines = [];
+  return { lines, risk: (line) => lines.push(`RISK ${line}`), ai: (line) => lines.push(`AI ${line}`), step: (line) => lines.push(`STEP ${line}`) };
+};
+
+test('the menu label key is written to every locale file, whether or not the menu entry is new', async () => {
+  const { writeNavigationMessages } = await import('../scripts/navigation.mjs');
+  const frontendDir = await fs.mkdtemp(path.join((await import('node:os')).tmpdir(), 'nav-messages-'));
+  try {
+    await fs.mkdir(path.join(frontendDir, 'messages'));
+    await fs.writeFile(path.join(frontendDir, 'messages/en.json'), JSON.stringify({ navigation: { items: {} } }));
+    await fs.writeFile(path.join(frontendDir, 'messages/pt-BR.json'), JSON.stringify({ navigation: { items: { tasks: 'Tarefas' } } }));
+    const logger = fakeLogger();
+    await writeNavigationMessages({ frontendDir, moduleName: 'tasks', logger });
+    assert.equal(JSON.parse(await fs.readFile(path.join(frontendDir, 'messages/en.json'), 'utf8')).navigation.items.tasks, 'Tasks');
+    assert.equal(JSON.parse(await fs.readFile(path.join(frontendDir, 'messages/pt-BR.json'), 'utf8')).navigation.items.tasks, 'Tarefas');
+    assert.match(logger.lines.join('\n'), /AI review\/translate navigation\.items\.tasks in .*en\.json/);
+
+    await fs.rm(path.join(frontendDir, 'messages'), { recursive: true });
+    const empty = fakeLogger();
+    await writeNavigationMessages({ frontendDir, moduleName: 'tasks', logger: empty });
+    assert.match(empty.lines.join('\n'), /RISK No locale files .*navigation\.items\.tasks/);
+  } finally {
+    await fs.rm(frontendDir, { recursive: true, force: true });
+  }
+});
+
+test('create-module writes the label keys apart from the menu registration and reads the stored namespace', async () => {
+  const source = await fs.readFile(createModulePath, 'utf8');
+  const menu = source.slice(source.indexOf('async function ensureFrontendNavigationMenuEntry'), source.indexOf('async function pathExists'));
+  assert.doesNotMatch(menu, /setMessageIfMissing|listLocaleFiles/);
+  assert.match(source, /await writeNavigationMessages\(/);
+  assert.match(source, /requireProjectAnswer\(rootDir, 'namespace'\)/);
+  assert.doesNotMatch(source, /resolveNamespace|--scope|@namespace/);
+});

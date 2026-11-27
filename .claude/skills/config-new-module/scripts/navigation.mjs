@@ -1,3 +1,6 @@
+import path from 'node:path';
+import { listLocaleFiles, setMessageIfMissing } from '../../utils/message-files.mjs';
+
 const ICON_RULES = [
   { icon: 'ShieldCheck', keywords: ['auth', 'permission', 'access', 'role', 'security'] },
   { icon: 'Users', keywords: ['user', 'member', 'people', 'team'] },
@@ -127,4 +130,23 @@ export function ${componentName}() {
   return <EmptyDashboardState moduleName={t('navigation.items.${moduleName}')} />;
 }
 `;
+}
+
+/**
+ * Adds `navigation.items.<module>` to every locale file where it is missing. The dashboard always
+ * reads this key, so it is written whether or not the menu entry was added; no locale file is a risk.
+ */
+export async function writeNavigationMessages({ frontendDir, moduleName, logger }) {
+  const messageKey = `navigation.items.${moduleName}`;
+  const locales = await listLocaleFiles(frontendDir);
+  if (locales.length === 0) {
+    logger.risk(`No locale files in ${path.join(frontendDir, 'messages')}; add ${messageKey} to each one by hand`);
+    return;
+  }
+  const changedFiles = [];
+  for (const locale of locales) {
+    const messagesPath = path.join(frontendDir, 'messages', `${locale}.json`);
+    if (await setMessageIfMissing(messagesPath, messageKey, toMenuLabel(moduleName))) changedFiles.push(messagesPath);
+  }
+  if (changedFiles.length > 0) logger.ai(`review/translate ${messageKey} in ${changedFiles.join(', ')}`);
 }
