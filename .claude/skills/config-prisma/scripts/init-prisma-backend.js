@@ -3,6 +3,7 @@
 
 const { execFile } = require('node:child_process');
 const fs = require('node:fs');
+const net = require('node:net');
 const fsp = fs.promises;
 const path = require('node:path');
 
@@ -14,6 +15,19 @@ const DEFAULT_DB = {
   password: 'docker',
   database: 'docker',
   schema: 'public',
+};
+// Postgres listens on 5432 inside the container; the host side is 5432 when free, else the next free port.
+const POSTGRES_PORT = 5432;
+const PORT_SEARCH_LIMIT = 100;
+const BACKEND_SCRIPTS = {
+  'db:start': 'docker compose up -d --wait postgres',
+  'db:stop': 'docker compose down',
+  'db:logs': 'docker compose logs -f postgres',
+  'prisma:generate': 'npx prisma generate',
+  'prisma:migrate:dev': 'npx prisma migrate dev',
+  'prisma:migrate:deploy': 'npx prisma migrate deploy',
+  'prisma:seed': 'npx prisma db seed',
+  'prisma:studio': 'npx prisma studio',
 };
 let createSkillRunLogger = null;
 let createSkillRunOps = null;
@@ -364,22 +378,62 @@ async function readEnvFile(envFilePath) {
   }
 }
 
-async function resolveDatabaseConfig(backendDir) {
+// Whether nothing listens on `port`. Docker publishes on the wildcard addresses, which a
+// 127.0.0.1 probe alone would not see, so every address must accept the listen.
+function canListen(port, host) {
+  return new Promise((resolve) => {
+    const server = net.createServer();
+    server.once('error', (error) => resolve(['EAFNOSUPPORT', 'EADDRNOTAVAIL'].includes(error.code) ? null : false));
+    server.once('listening', () => server.close(() => resolve(true)));
+    server.listen({ port, host, exclusive: true });
+  });
+}
+
+async function isPortFree(port) {
+  for (const host of ['0.0.0.0', '::', '127.0.0.1']) {
+    if ((await canListen(port, host)) === false) return false;
+  }
+  return true;
+}
+
+async function findFreePort(start, { isFree = isPortFree, limit = PORT_SEARCH_LIMIT } = {}) {
+  for (let port = start; port < start + limit; port += 1) {
+    if (await isFree(port)) return port;
+  }
+  throw new Error(`No free port for Postgres between ${start} and ${start + limit - 1}; free one and re-run.`);
+}
+
+// The host side of the Postgres port mapping in a compose file.
+function composeHostPort(composeText) {
+  const match = new RegExp(`^\\s*-\\s*['"]?(\\d+):${POSTGRES_PORT}['"]?\\s*$`, 'm').exec(composeText || '');
+  return match ? match[1] : undefined;
+}
+
+// A re-run keeps the port of an existing DATABASE_URL, else of an existing compose file; a new
+// project takes 5432 when free, else the next free port.
+async function resolveDatabasePort({ envUrl, composeText, isFree = isPortFree }) {
+  if (envUrl) return { port: parseDatabaseUrl(envUrl).port, source: 'env' };
+  const composePort = composeHostPort(composeText);
+  if (composePort) return { port: composePort, source: 'compose' };
+  return { port: String(await findFreePort(POSTGRES_PORT, { isFree })), source: 'free' };
+}
+
+async function resolveDatabaseConfig(backendDir, composeText) {
   const envPath = path.join(backendDir, '.env');
   const envExamplePath = path.join(backendDir, '.env.example');
 
   const envVars = await readEnvFile(envPath);
   const envExampleVars = await readEnvFile(envExamplePath);
-  const source = envVars || envExampleVars || {};
+  const envUrl = envVars?.DATABASE_URL || envExampleVars?.DATABASE_URL || '';
 
-  const resolved = source.DATABASE_URL
-    ? parseDatabaseUrl(source.DATABASE_URL)
-    : { ...DEFAULT_DB };
-  const databaseUrl = source.DATABASE_URL || buildDatabaseUrl(resolved);
+  const { port, source: portSource } = await resolveDatabasePort({ envUrl, composeText });
+  const resolved = envUrl ? parseDatabaseUrl(envUrl) : { ...DEFAULT_DB, port };
+  const databaseUrl = envUrl || buildDatabaseUrl(resolved);
 
   return {
     ...resolved,
     databaseUrl,
+    portSource,
     envPath,
     envExamplePath,
   };
@@ -621,7 +675,7 @@ services:
       POSTGRES_PASSWORD: ${dbConfig.password}
       POSTGRES_DB: ${dbConfig.database}
     ports:
-      - '${dbConfig.port}:5432'
+      - '${dbConfig.port}:${POSTGRES_PORT}'
     volumes:
       - postgres_data:${postgresDataMount(image)}
     healthcheck:
@@ -649,21 +703,38 @@ function execText(command, args) {
   });
 }
 
-// Pins the major of the newest Postgres image, so a later pull never moves an existing
-// data volume to a new major.
-async function latestPostgresImage(exec = execText) {
-  let env;
+// PG_MAJOR of the image config the registry describes: one config, or one per platform.
+function registryPostgresMajor(json) {
+  let parsed;
   try {
-    await exec('docker', ['pull', 'postgres:alpine']);
-    env = await exec('docker', ['image', 'inspect', 'postgres:alpine', '--format', '{{range .Config.Env}}{{println .}}{{end}}']);
+    parsed = JSON.parse(json);
+  } catch {
+    return undefined;
+  }
+  const configs = parsed && parsed.config ? [parsed] : Object.values(parsed || {});
+  for (const config of configs) {
+    const env = (config && config.config && config.config.Env) || [];
+    const line = env.find((entry) => /^PG_MAJOR=\d+$/.test(entry));
+    if (line) return line.slice('PG_MAJOR='.length);
+  }
+  return undefined;
+}
+
+// Pins the major of the newest Postgres image, so a later pull never moves an existing data
+// volume to a new major. Read from the registry, so the user's local postgres:alpine tag is
+// never pulled or moved.
+async function latestPostgresImage(exec = execText) {
+  let json;
+  try {
+    json = await exec('docker', ['buildx', 'imagetools', 'inspect', 'postgres:alpine', '--format', '{{json .Image}}']);
   } catch (error) {
-    throw new Error(`Docker is not reachable, so the latest Postgres image cannot be resolved; start Docker and re-run. (${error.message})`);
+    throw new Error(`Docker is not reachable or the registry cannot be read, so the latest Postgres image cannot be resolved; start Docker, check the network and re-run. (${error.message})`);
   }
-  const major = /^PG_MAJOR=(\d+)$/m.exec(env);
+  const major = registryPostgresMajor(json);
   if (!major) {
-    throw new Error('Cannot read PG_MAJOR from the postgres:alpine image');
+    throw new Error('Cannot read PG_MAJOR from the postgres:alpine image config in the registry');
   }
-  return `postgres:${major[1]}-alpine`;
+  return `postgres:${major}-alpine`;
 }
 
 // An existing compose file keeps its image on re-run.
@@ -696,14 +767,9 @@ async function ensureBackendPackageJson(rootDir, backendDir, args, ctx, sharedPa
     upsertValue(devDependencies, name, range);
   }
 
-  upsertValue(scripts, 'db:start', 'docker compose up -d postgres');
-  upsertValue(scripts, 'db:stop', 'docker compose down');
-  upsertValue(scripts, 'db:logs', 'docker compose logs -f postgres');
-  upsertValue(scripts, 'prisma:generate', 'npx prisma generate');
-  upsertValue(scripts, 'prisma:migrate:dev', 'npx prisma migrate dev');
-  upsertValue(scripts, 'prisma:migrate:deploy', 'npx prisma migrate deploy');
-  upsertValue(scripts, 'prisma:seed', 'npx prisma db seed');
-  upsertValue(scripts, 'prisma:studio', 'npx prisma studio');
+  for (const [name, command] of Object.entries(BACKEND_SCRIPTS)) {
+    upsertValue(scripts, name, command);
+  }
   if ('prisma:cid' in scripts) {
     delete scripts['prisma:cid'];
   }
@@ -809,7 +875,7 @@ async function runInstall(rootDir, backendWorkspace, added, ops) {
 }
 
 async function runStartDb(backendDir, ops) {
-  await ops.runCommand('docker', ['compose', 'up', '-d', 'postgres'], backendDir);
+  await ops.runCommand('docker', ['compose', 'up', '-d', '--wait', 'postgres'], backendDir);
 }
 
 async function main() {
@@ -841,7 +907,12 @@ async function main() {
     const backendPackageJson = await readBackendPackageJson(backendDir);
     const backendWorkspace = backendPackageJson.name || BACKEND_WORKSPACE;
     const sharedPackageName = await resolveSharedPackageName(rootDir, namespace);
-    const dbConfig = await resolveDatabaseConfig(backendDir);
+    const composePath = path.join(backendDir, 'docker-compose.yml');
+    const existingCompose = fs.existsSync(composePath) ? await fsp.readFile(composePath, 'utf8') : '';
+    const dbConfig = await resolveDatabaseConfig(backendDir, existingCompose);
+    const portNote = { env: 'kept from DATABASE_URL', compose: 'kept from docker-compose.yml', free: dbConfig.port === String(POSTGRES_PORT) ? 'free' : `${POSTGRES_PORT} is taken` }[dbConfig.portSource];
+    console.log(`Postgres host port: ${dbConfig.port} (${portNote})`);
+    logger.step(`Postgres host port ${dbConfig.port} (${portNote}).`);
 
     const ctx = {
       rootDir,
@@ -867,8 +938,6 @@ async function main() {
 
     await writeFileIfChanged(path.join(backendDir, 'prisma.config.ts'), renderPrismaConfig(), ctx);
     await writeFileIfChanged(path.join(prismaDir, 'schema.prisma'), renderSchemaPrisma(), ctx);
-    const composePath = path.join(backendDir, 'docker-compose.yml');
-    const existingCompose = fs.existsSync(composePath) ? await fsp.readFile(composePath, 'utf8') : '';
     const postgresImage = await resolvePostgresImage(existingCompose);
     await writeFileIfChanged(composePath, renderDockerCompose(dbConfig, projectName, postgresImage), ctx);
     await writeFileIfChanged(path.join(dbDir, 'prisma.service.ts'), renderPrismaService(sharedPackageName), ctx);
@@ -914,11 +983,11 @@ async function main() {
 
     if (ctx.changes.length === 0) {
       console.log('No changes required. Prisma init is already up to date.');
-      logger.step('Nenhuma alteracao necessaria (estado convergente).');
+      logger.step('No changes needed (already converged).');
     } else {
       const modeLabel = args.dryRun ? 'Dry-run changes' : 'Applied changes';
       console.log(`\n${modeLabel}:`);
-      logger.step(`${modeLabel}: ${ctx.changes.length} alteracoes.`);
+      logger.step(`${modeLabel}: ${ctx.changes.length} changes.`);
       for (const change of ctx.changes) {
         console.log(`- ${change}`);
         logger.step(change, 'CHANGE');
@@ -966,4 +1035,18 @@ if (require.main === module) {
   });
 }
 
-module.exports = { backendDependencyRanges, databasePackages, installCommands, renderDockerCompose, composeImage, latestPostgresImage, resolvePostgresImage, withDatabaseStart };
+module.exports = {
+  BACKEND_SCRIPTS,
+  backendDependencyRanges,
+  composeHostPort,
+  composeImage,
+  databasePackages,
+  findFreePort,
+  installCommands,
+  isPortFree,
+  latestPostgresImage,
+  renderDockerCompose,
+  resolveDatabasePort,
+  resolvePostgresImage,
+  withDatabaseStart,
+};

@@ -39,7 +39,7 @@ The generated `PrismaService` implements `TransactionManager` and exposes `runIn
 
 - Database dependencies in `apps/backend/package.json` (`prisma`, `@prisma/client`, `@prisma/adapter-pg`, `pg`, `dotenv`, `tsx`): a missing one gets the version `/new-project`'s version check decided (the three Prisma packages share one version) and `--install` installs it at exactly that version; already-declared versions are kept (no forced upgrade).
 - npm scripts: `db:start`, `db:stop`, `db:logs`, `prisma:generate`, `prisma:migrate:*`, `prisma:seed`, `prisma:studio`.
-- Root `npm run dev` starts the database before Turbo (`db:start` + `turbo run dev`).
+- Root `npm run dev` starts the database before Turbo (`db:start` + `turbo run dev`). `db:start` is `docker compose up -d --wait postgres`, so it returns once Postgres is healthy and the backend never races its start.
 - Removes the legacy `prisma:cid` script when present.
 - `apps/backend/prisma.config.ts` with `seed: 'npx tsx prisma/seed/main.ts'`.
 - `apps/backend/prisma/schema.prisma` with `generator client { provider = "prisma-client-js" }`.
@@ -48,7 +48,7 @@ The generated `PrismaService` implements `TransactionManager` and exposes `runIn
 - Never creates or changes module-specific `prisma/seed/tasks/*`.
 - A temporary `prisma/models/bootstrap.model.prisma` only while no domain `*.model.prisma` exists.
 - Module Prisma files named `<module-name>.model.prisma`.
-- `apps/backend/docker-compose.yml` aligned with `DATABASE_URL` from `apps/backend/.env` (fallback: `.env.example`); the compose project is named `<slug>` and the container `<slug>-postgres` (slug = the `namespace` answer without the leading `@`), so projects never share a compose project or volume. The image is `postgres:<major>-alpine`, with the major of the newest `postgres:alpine` image read at generation time (Docker must be running); a re-run keeps the image of an existing compose file, so a data volume never moves to a new major.
+- `apps/backend/docker-compose.yml` aligned with `DATABASE_URL` from `apps/backend/.env` (fallback: `.env.example`). The Postgres host port is the one of an existing `DATABASE_URL`, else of an existing compose file, else 5432 when free, else the next free port (probed with a listen test); it goes to the compose host side, `DATABASE_URL` in `.env` and `.env.example`, and the log (`Postgres host port: <port>`); the compose project is named `<slug>` and the container `<slug>-postgres` (slug = the `namespace` answer without the leading `@`), so projects never share a compose project or volume. The image is `postgres:<major>-alpine`, with the major of the newest `postgres:alpine` read from the registry at generation time (`docker buildx imagetools inspect`, so the local `postgres:alpine` tag is never pulled or moved; Docker and the network must be up); a re-run keeps the image of an existing compose file, so a data volume never moves to a new major.
 - Requires the `/new-project` answers: the script reads `namespace` from `.claude/skills/.env/skills.config.json` before changing anything and fails with `namespace is not set ...; run /new-project` when it is missing.
 - `apps/backend/src/db/db.module.ts` and `apps/backend/src/db/prisma.service.ts`, where `PrismaService`:
   - implements `TransactionManager<PrismaTransactionContext>`

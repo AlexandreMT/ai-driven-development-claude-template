@@ -15,7 +15,14 @@ test('none writes no JWT_SECRET at all', () => {
   const e = buildEnvEntries({ ...base, auth: 'none' });
   assert.equal('JWT_SECRET' in e.backend, false);
   assert.equal('JWT_SECRET' in e.backendExample, false);
-  assert.equal(e.backend.DATABASE_URL, '"postgresql://docker:docker@localhost:5432/docker?schema=public"');
+});
+
+test('DATABASE_URL is left to config-prisma, which picks the database host port', () => {
+  for (const auth of ['jwt', 'none']) {
+    const e = buildEnvEntries({ ...base, auth });
+    assert.equal('DATABASE_URL' in e.backend, false);
+    assert.equal('DATABASE_URL' in e.backendExample, false);
+  }
 });
 
 test('re-running keeps an existing JWT_SECRET but still refreshes other keys', () => {

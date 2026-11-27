@@ -5,9 +5,9 @@ export function buildEnvEntries({ auth, frontendPort, backendPort, frontendApiUr
     [frontendApiUrlEnvVar]: `http://localhost:${backendPort}`,
     PORT: String(frontendPort),
   };
+  // DATABASE_URL is written by config-prisma, which picks a free host port for Postgres.
   const backendExample = {
     [backendPortEnvVar]: String(backendPort),
-    DATABASE_URL: '"postgresql://docker:docker@localhost:5432/docker?schema=public"',
   };
   const backend = { ...backendExample };
   if (auth === 'jwt') {

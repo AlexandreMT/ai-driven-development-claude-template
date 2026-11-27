@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import test from 'node:test';
 
-const { renderDockerCompose, composeImage, latestPostgresImage, resolvePostgresImage } = createRequire(import.meta.url)(
+const { renderDockerCompose, composeImage, composeHostPort, latestPostgresImage, resolvePostgresImage, BACKEND_SCRIPTS } = createRequire(import.meta.url)(
   '../scripts/init-prisma-backend.js',
 );
 const dbConfig = { user: 'docker', password: 'docker', database: 'docker', port: '5432' };
@@ -29,15 +29,24 @@ test('reads the image of an existing compose file', () => {
   assert.equal(composeImage('services: {}\n'), undefined);
 });
 
-test('latest image: pulls postgres:alpine and pins its major', async () => {
+test('latest image: reads the major from the registry without pulling into the local postgres:alpine tag', async () => {
   const calls = [];
+  const config = (major) => ({ config: { Env: ['PATH=/usr/bin', `PG_MAJOR=${major}`, `PG_VERSION=${major}.1`] } });
   const exec = async (command, args) => {
     calls.push([command, ...args].join(' '));
-    return args[0] === 'image' ? 'PATH=/usr/bin\nPG_MAJOR=18\nPG_VERSION=18.1\n' : '';
+    return JSON.stringify({ 'linux/amd64': config(18), 'linux/arm64': config(18) });
   };
   assert.equal(await latestPostgresImage(exec), 'postgres:18-alpine');
-  assert.equal(calls[0], 'docker pull postgres:alpine');
-  assert.match(calls[1], /^docker image inspect postgres:alpine --format /);
+  assert.deepEqual(calls, ['docker buildx imagetools inspect postgres:alpine --format {{json .Image}}']);
+  assert.ok(calls.every((call) => !/docker (pull|image|tag)/.test(call)));
+
+  const single = async () => JSON.stringify(config(19));
+  assert.equal(await latestPostgresImage(single), 'postgres:19-alpine');
+});
+
+test('latest image fails clearly when the registry answer has no PG_MAJOR', async () => {
+  await assert.rejects(latestPostgresImage(async () => '{}'), /Cannot read PG_MAJOR/);
+  await assert.rejects(latestPostgresImage(async () => 'not json'), /Cannot read PG_MAJOR/);
 });
 
 test('latest image fails clearly when Docker is unreachable', async () => {
@@ -56,4 +65,15 @@ test('re-run keeps the image of an existing compose file', async () => {
 test('the data volume follows the layout of the image major', () => {
   assert.match(renderDockerCompose(dbConfig, 'literaclubs', 'postgres:18-alpine'), /- postgres_data:\/var\/lib\/postgresql$/m);
   assert.match(renderDockerCompose(dbConfig, 'literaclubs', 'postgres:17-alpine'), /- postgres_data:\/var\/lib\/postgresql\/data$/m);
+});
+
+test('the host side of the port mapping is the chosen port; the container side stays 5432', () => {
+  const yml = renderDockerCompose({ ...dbConfig, port: '5434' }, 'literaclubs', IMAGE);
+  assert.match(yml, /- '5434:5432'/);
+  assert.equal(composeHostPort(yml), '5434');
+  assert.equal(composeHostPort('services: {}\n'), undefined);
+});
+
+test('db:start waits until Postgres is healthy', () => {
+  assert.equal(BACKEND_SCRIPTS['db:start'], 'docker compose up -d --wait postgres');
 });
