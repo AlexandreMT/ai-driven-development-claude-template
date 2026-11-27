@@ -78,10 +78,20 @@ test('one language: one message file, LOCALES has one entry', async () => {
   }
 });
 
-test('display name is JSON-escaped into metadata.title', async () => {
+test('display name is JSON-escaped and ICU-quoted into metadata.title', async () => {
   const { fixture, read } = await makeFixture();
   await applyI18n({ ...fixture, displayName: 'Café "d\'Ana"', locales: ['en'], defaultLocale: 'en' });
-  assert.equal(JSON.parse(await read('messages/en.json')).metadata.title, 'Café "d\'Ana"');
+  assert.equal(JSON.parse(await read('messages/en.json')).metadata.title, "Café \"d''Ana\"");
+});
+
+test('ICU syntax in a display name is quoted, so next-intl prints it as text', async () => {
+  const { escapeIcuLiteral } = await import('../scripts/apply.mjs');
+  assert.equal(escapeIcuLiteral('Plain Name'), 'Plain Name');
+  assert.equal(escapeIcuLiteral('A {b} <c>'), "A '{'b'}' '<'c'>'");
+  assert.equal(escapeIcuLiteral("It's {x}"), "It''s '{'x'}'");
+  const { fixture, read } = await makeFixture();
+  await applyI18n({ ...fixture, displayName: 'Club {one}', locales: ['en'], defaultLocale: 'en' });
+  assert.equal(JSON.parse(await read('messages/en.json')).metadata.title, "Club '{'one'}'");
 });
 
 test('adding a language never rewrites existing files and copies from en for translation', async () => {

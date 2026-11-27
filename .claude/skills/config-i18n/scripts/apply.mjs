@@ -84,9 +84,15 @@ async function readIfExists(filePath) {
   }
 }
 
+// Text that next-intl parses as an ICU message prints literally: an apostrophe is doubled and
+// each `{`, `}`, `<`, `>` is quoted (`'{'`), so a name like `Club {one}` is not an argument.
+export function escapeIcuLiteral(text) {
+  return String(text).replace(/'/g, "''").replace(/[{}<>]/g, (char) => `'${char}'`);
+}
+
 async function renderKitMessages(locale, displayName) {
   const data = JSON.parse(await fs.readFile(path.join(KIT_MESSAGES_DIR, `${locale}.json`), 'utf8'));
-  if (data.metadata?.title === DISPLAY_NAME_PLACEHOLDER) data.metadata.title = displayName;
+  if (data.metadata?.title === DISPLAY_NAME_PLACEHOLDER) data.metadata.title = escapeIcuLiteral(displayName);
   return `${JSON.stringify(data, null, 2)}\n`;
 }
 

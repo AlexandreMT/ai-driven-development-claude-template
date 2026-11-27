@@ -11,7 +11,7 @@ All UI text goes through message files (`apps/frontend/messages/<locale>.json`),
 
 ## What it does
 
-- Message files: an existing `messages/<locale>.json` is kept and never rewritten. When `messages/` is empty and the kit ships the locale (`pt-BR`, `en`), the kit file is copied with `metadata.title` set to the display name (JSON-escaped). Any other case copies the project's `messages/en.json`, else the default locale's file, else the kit `en.json`, and flags the locale as needing translation.
+- Message files: an existing `messages/<locale>.json` is kept and never rewritten. When `messages/` is empty and the kit ships the locale (`pt-BR`, `en`), the kit file is copied with `metadata.title` set to the display name (JSON-escaped, and ICU-quoted: `'` doubled, `{`, `}`, `<`, `>` quoted, so next-intl prints the name as text). Any other case copies the project's `messages/en.json`, else the default locale's file, else the kit `en.json`, and flags the locale as needing translation.
 - Writes `src/i18n/request.ts`, `resolve-locale.ts` and `locale.actions.ts` (`setLocale`) from the assets, and regenerates `src/i18n/locales.ts` (`LOCALES`, `DEFAULT_LOCALE`, `LOCALE_COOKIE`, `AppLocale`) and `src/i18n/messages.ts` (the `MESSAGES` registry) on every run.
 - Installs `next-intl` in the frontend workspace when missing (at the range another workspace already declares, else the version in `.claude/skills/.env/version-check.json`; with neither it fails with `next-intl has no decided version; run /new-project`) and wraps the `next.config` export with `createNextIntlPlugin()` (idempotent).
 
