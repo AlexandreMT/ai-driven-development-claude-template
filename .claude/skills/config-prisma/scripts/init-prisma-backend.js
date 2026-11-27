@@ -19,7 +19,7 @@ const DEFAULT_DB = {
 let createSkillRunLogger = null;
 let createSkillRunOps = null;
 let loadSkillConfig = null;
-let resolveNamespace = null;
+let requireProjectAnswer = null;
 
 async function loadSkillLoggingUtils() {
   if (createSkillRunLogger && createSkillRunOps) return;
@@ -34,19 +34,23 @@ async function loadSkillLoggingUtils() {
 }
 
 async function loadSkillConfigUtils() {
-  if (loadSkillConfig && resolveNamespace) return;
+  if (loadSkillConfig && requireProjectAnswer) return;
 
   const configModule = await import('../../utils/resolve-skill-config.mjs');
+  const answersModule = await import('../../utils/project-answers.mjs');
   loadSkillConfig = configModule.loadSkillConfig;
-  resolveNamespace = configModule.resolveNamespace;
+  requireProjectAnswer = answersModule.requireProjectAnswer;
 }
 
-async function resolveSharedPackageName(rootDir) {
+async function readNamespace(rootDir) {
   await loadSkillConfigUtils();
+  return requireProjectAnswer(rootDir, 'namespace');
+}
+
+async function resolveSharedPackageName(rootDir, namespace) {
   const config = await loadSkillConfig(rootDir);
-  const { scope } = await resolveNamespace({ rootDir });
   const sharedModule = path.basename(config.defaults.sharedModulePath);
-  return `${scope}/${sharedModule}`;
+  return `${namespace}/${sharedModule}`;
 }
 
 function printHelp() {
@@ -555,11 +559,11 @@ model PrismaBootstrap {
 `;
 }
 
-function renderDockerCompose(dbConfig) {
+function renderDockerCompose(dbConfig, containerName) {
   return `services:
   postgres:
     image: postgres:16-alpine
-    container_name: app-db-postgres
+    container_name: ${containerName}
     restart: unless-stopped
     environment:
       POSTGRES_USER: ${dbConfig.user}
@@ -699,6 +703,8 @@ async function main() {
   await loadSkillLoggingUtils();
 
   const rootDir = detectProjectRoot(process.cwd());
+  const namespace = await readNamespace(rootDir);
+  const containerName = `${namespace.replace(/^@/, '')}-postgres`;
   const backendDir = path.join(rootDir, 'apps', 'backend');
   const logger = await createSkillRunLogger({
     rootDir,
@@ -714,7 +720,7 @@ async function main() {
   try {
     const backendPackageJson = await readBackendPackageJson(backendDir);
     const backendWorkspace = backendPackageJson.name || BACKEND_WORKSPACE;
-    const sharedPackageName = await resolveSharedPackageName(rootDir);
+    const sharedPackageName = await resolveSharedPackageName(rootDir, namespace);
     const dbConfig = await resolveDatabaseConfig(backendDir);
 
     const ctx = {
@@ -740,7 +746,7 @@ async function main() {
 
     await writeFileIfChanged(path.join(backendDir, 'prisma.config.ts'), renderPrismaConfig(), ctx);
     await writeFileIfChanged(path.join(prismaDir, 'schema.prisma'), renderSchemaPrisma(), ctx);
-    await writeFileIfChanged(path.join(backendDir, 'docker-compose.yml'), renderDockerCompose(dbConfig), ctx);
+    await writeFileIfChanged(path.join(backendDir, 'docker-compose.yml'), renderDockerCompose(dbConfig, containerName), ctx);
     await writeFileIfChanged(path.join(dbDir, 'prisma.service.ts'), renderPrismaService(sharedPackageName), ctx);
     await writeFileIfChanged(path.join(dbDir, 'db.module.ts'), renderDbModule(), ctx);
 
@@ -829,7 +835,11 @@ async function main() {
   }
 }
 
-main().catch((error) => {
-  console.error(`Bootstrap failed: ${error.message}`);
-  process.exit(1);
-});
+if (require.main === module) {
+  main().catch((error) => {
+    console.error(`Bootstrap failed: ${error.message}`);
+    process.exit(1);
+  });
+}
+
+module.exports = { renderDockerCompose };
