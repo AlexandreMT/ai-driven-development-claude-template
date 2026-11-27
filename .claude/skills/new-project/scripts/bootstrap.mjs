@@ -7,6 +7,7 @@ import { pathToFileURL } from 'node:url';
 import { readProjectAnswers, validateAnswers, writeProjectAnswers } from '../../utils/project-answers.mjs';
 import {
   conflictKey,
+  DECISION_EXIT_CODE,
   ensureVersionCheck,
   planPackageSet,
   planVersionGroups,
@@ -34,11 +35,13 @@ export async function checkVersionsStep(rootDir, answers) {
   else if (undecided.length === 0) console.log(`All ${Object.keys(state.decided).length} packages at their latest stable release.`);
   for (const conflict of undecided) {
     console.log(
-      `Version conflict ${conflictKey(conflict)}: ${conflict.package} ${conflict.version} needs ${conflict.peer} "${conflict.peerRange}"; the latest ${conflict.peer} is ${conflict.peerLatest}.`,
+      conflict.kind === 'scaffold'
+        ? `Scaffold conflict ${conflictKey(conflict)}: the template declares ${conflict.package} "${conflict.declaredRange}" in ${conflict.workspace}, which does not accept the decided ${conflict.decided}.`
+        : `Version conflict ${conflictKey(conflict)}: ${conflict.package} ${conflict.version} needs ${conflict.peer} "${conflict.peerRange}"; the ${conflict.peerLatest === state.resolved[conflict.peer] ? 'latest' : 'decided'} ${conflict.peer} is ${conflict.peerLatest}.`,
     );
     for (const option of conflict.options) console.log(`  ${option.id}: ${option.label}`);
   }
-  if (undecided.length > 0) console.log(`Decide each conflict from ${VERSION_CHECK_PATH}, then re-run with --version-decision <package>><peer>=<optionId>.`);
+  if (undecided.length > 0) console.log(`Decide each conflict from ${VERSION_CHECK_PATH}, then re-run with --version-decision <key>=<optionId>.`);
   return { pending: undecided.length > 0 };
 }
 
@@ -98,7 +101,9 @@ export function spawnCommand(argv, cwd) {
     const [command, ...args] = argv;
     const child = spawn(command, args, { cwd, stdio: 'inherit' });
     child.on('error', reject);
-    child.on('close', (code) => (code === 0 ? resolve() : reject(new Error(`${argv.join(' ')} exited with code ${code}`))));
+    child.on('close', (code) =>
+      code === 0 ? resolve() : reject(Object.assign(new Error(`${argv.join(' ')} exited with code ${code}`), { exitCode: code })),
+    );
   });
 }
 
@@ -125,6 +130,8 @@ export async function runBootstrap({ rootDir, steps, run = spawnCommand }) {
         for (const argv of step.commands ?? []) await run(argv, rootDir);
       }
     } catch (error) {
+      // A step script that stops for a version decision; it runs again once the user decided.
+      if (error.exitCode === DECISION_EXIT_CODE) return { status: 'decision', stepId: step.id };
       return { status: 'failed', stepId: step.id, error };
     }
     await markStepDone(rootDir, step.id);
@@ -158,7 +165,7 @@ async function recordVersionDecisions(rootDir, entries) {
   const decisions = {};
   for (const entry of entries) {
     const at = entry.lastIndexOf('=');
-    if (at <= 0) return `--version-decision "${entry}" must be <package>><peer>=<optionId>`;
+    if (at <= 0) return `--version-decision "${entry}" must be <package>><peer>=<optionId> or <workspace>:<package>=<optionId>`;
     decisions[entry.slice(0, at)] = entry.slice(at + 1);
   }
   const state = await readVersionCheck(rootDir);
@@ -208,7 +215,7 @@ async function main() {
   const result = await runBootstrap({ rootDir, steps: buildSteps(answers) });
   if (result.status === 'decision') {
     console.log(`DECISION ${result.stepId}`);
-    return 4;
+    return DECISION_EXIT_CODE;
   }
   if (result.status === 'agent-step') {
     console.log(`AGENT_STEP ${result.stepId}`);

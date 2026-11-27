@@ -36,7 +36,8 @@ Defaults come from `skills.config.json`:
 7. Install only missing dependencies, each as `name@<decided version>` from `.claude/skills/.env/version-check.json` (written by `/new-project`'s version check; a missing entry fails the run):
    - root: `turbo`, `ts-node`, `prettier` (dev dependencies)
    - backend: `dotenv`
-   - then, in the root, frontend and backend workspaces, every declared package the decided table keeps below its latest release is installed again at the decided version (same dependency group).
+   - before that, each range the scaffolders declared in the root, frontend and backend workspaces is compared with the decided table; a range that rejects a decided version is a scaffold conflict recorded in the table, and the script exits 4 until the user decided it (`keep-scaffold` keeps the template's range in that workspace, `align` installs the decided version there)
+   - then the alignment runs (same dependency group): conflicts decided `align`, and packages whose declared range accepts a decided version below latest.
 8. Update the root `package.json`:
    - `name` set (default: `<namespace>/workspace`)
    - `scripts.test = "turbo run test"`

@@ -8,15 +8,17 @@ import os from 'node:os';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { conflictKey, undecidedConflicts } from '../.claude/skills/utils/version-check.mjs';
 
 const kitRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const BOOTSTRAP = '.claude/skills/new-project/scripts/bootstrap.mjs';
 const VERSION_CHECK = '.claude/skills/.env/version-check.json';
 // The smoke test is the only automatic chooser; /new-project always asks the user.
 const VERSION_POLICIES = {
-  compatible: ['peer-compatible', 'dependent-compatible'],
-  latest: ['force-latest'],
+  compatible: { peer: ['peer-compatible', 'dependent-compatible'], scaffold: ['keep-scaffold'] },
+  latest: { peer: ['force-latest'], scaffold: ['align'] },
 };
+const MAX_DECISION_ROUNDS = 5;
 const PLACEHOLDER = /__[A-Z_]+__/;
 const PREVIOUS_PROJECT = 'poupig';
 const DEV_PORTS = [3000, 4000, 5432];
@@ -79,29 +81,29 @@ export function bootstrapArgs(options) {
 export function policyDecisions(state, policy) {
   const preferred = VERSION_POLICIES[policy];
   if (!preferred) throw new CheckFailed('bootstrap', `unknown --version-policy "${policy}" (compatible or latest)`);
-  return state.conflicts
-    .filter((conflict) => !state.decisions[`${conflict.package}>${conflict.peer}`])
-    .flatMap((conflict) => {
-      const option = preferred.map((id) => conflict.options.find((candidate) => candidate.id === id)).find(Boolean);
-      if (!option) throw new CheckFailed('bootstrap', `no ${preferred.join(' or ')} option for ${conflict.package}>${conflict.peer}`);
-      log(`version decision ${conflict.package}>${conflict.peer}: ${option.id} (${option.label})`);
-      return ['--version-decision', `${conflict.package}>${conflict.peer}=${option.id}`];
-    });
+  return undecidedConflicts(state).flatMap((conflict) => {
+    const ids = preferred[conflict.kind === 'scaffold' ? 'scaffold' : 'peer'];
+    const option = ids.map((id) => conflict.options.find((candidate) => candidate.id === id)).find(Boolean);
+    if (!option) throw new CheckFailed('bootstrap', `no ${ids.join(' or ')} option for ${conflictKey(conflict)}`);
+    log(`version decision ${conflictKey(conflict)}: ${option.id} (${option.label})`);
+    return ['--version-decision', `${conflictKey(conflict)}=${option.id}`];
+  });
 }
 
 async function runBootstrap(projectDir, options) {
   let args = bootstrapArgs(options);
   let reviewedTranslations = false;
-  let decidedVersions = false;
+  let decisionRounds = 0;
   for (;;) {
     log(`node ${BOOTSTRAP} ${args.join(' ')}`);
     const { code, output } = await run('node', [BOOTSTRAP, ...args], { cwd: projectDir, capture: true });
     const line = lastLine(output);
     if (code === 0 && line === 'DONE') return;
-    if (code === 4 && line === 'DECISION check-versions' && !decidedVersions) {
-      decidedVersions = true;
+    if (code === 4 && line.startsWith('DECISION ') && decisionRounds < MAX_DECISION_ROUNDS) {
+      decisionRounds += 1;
       const state = JSON.parse(await fs.readFile(path.join(projectDir, VERSION_CHECK), 'utf8'));
       args = policyDecisions(state, options['version-policy'] ?? 'compatible');
+      if (args.length === 0) throw new CheckFailed('bootstrap', `${line} with no undecided conflict`);
       continue;
     }
     if (code === 3 && line === 'AGENT_STEP review-translations' && !reviewedTranslations) {

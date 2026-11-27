@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { buildSteps, markStepDone, mergeAnswers, readBootstrapState, runBootstrap } from '../scripts/bootstrap.mjs';
+import { buildSteps, markStepDone, mergeAnswers, readBootstrapState, runBootstrap, spawnCommand } from '../scripts/bootstrap.mjs';
 import { planPackageSet } from '../../utils/version-check.mjs';
 
 const skillsDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
@@ -97,6 +97,25 @@ test('runBootstrap stops at an undecided decision step and runs it again on ever
   assert.deepEqual((await readBootstrapState(rootDir)).completed, ['v', 'a']);
   await runBootstrap({ rootDir, steps, run: noop });
   assert.deepEqual(checks, [rootDir, rootDir, rootDir]);
+});
+
+test('a script that exits with the decision code stops as a decision and runs again next time', async () => {
+  const steps = [script('a'), script('b')];
+  let decide = true;
+  const ran = [];
+  const run = async (argv) => {
+    ran.push(argv[1]);
+    if (argv[1] === 'b' && decide) throw Object.assign(new Error('b exited with code 4'), { exitCode: 4 });
+  };
+  assert.deepEqual(await pick(runBootstrap({ rootDir, steps, run })), { status: 'decision', stepId: 'b' });
+  assert.deepEqual((await readBootstrapState(rootDir)).completed, ['a']);
+  decide = false;
+  assert.equal((await runBootstrap({ rootDir, steps, run })).status, 'done');
+  assert.deepEqual(ran, ['a', 'b', 'b']);
+});
+
+test('spawnCommand reports the exit code of a failed command', async () => {
+  await assert.rejects(spawnCommand(['node', '-e', 'process.exit(4)'], rootDir), (error) => error.exitCode === 4);
 });
 
 test('a failing decision step is reported as failed', async () => {

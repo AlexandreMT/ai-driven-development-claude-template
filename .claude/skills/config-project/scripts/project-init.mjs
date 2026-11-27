@@ -10,8 +10,8 @@ import { packageManagerField } from './package-manager-field.mjs';
 import { buildEnvEntries, upsertEnvContent, KEEP_EXISTING_ENV_KEYS } from './env-entries.mjs';
 import { createSkillRunLogger } from '../../utils/skill-run-log.mjs';
 import { createSkillRunOps } from '../../utils/skill-run-ops.mjs';
-import { decidedSpec, readVersionCheck } from '../../utils/version-check.mjs';
-import { alignmentInstalls, BACKEND_PACKAGES, ROOT_DEV_PACKAGES } from './project-dependencies.mjs';
+import { conflictKey, decidedSpec, DECISION_EXIT_CODE, VERSION_CHECK_PATH } from '../../utils/version-check.mjs';
+import { BACKEND_PACKAGES, planScaffoldAlignment, ROOT_DEV_PACKAGES } from './project-dependencies.mjs';
 
 let activeRunLogger = null;
 let activeRunOps = null;
@@ -454,26 +454,6 @@ async function ensureDependency({ rootDir, packageJsonPath, depName, dev, cwd })
   console.log(`Installing dependency "${depName}" in ${cwd}...`);
   await runCommand('npm', ['install', ...(dev ? ['-D'] : []), await decidedSpec(rootDir, depName)], cwd);
   return true;
-}
-
-// The scaffolders pick their own versions; packages the decided table keeps below their latest
-// release are installed again at the decided version in each workspace that declares them.
-async function alignScaffoldedPackages({ rootDir, workspaceDirs }) {
-  const table = await readVersionCheck(rootDir);
-  if (!table) {
-    console.log('No decided version table (.claude/skills/.env/version-check.json); scaffolded versions kept.');
-    return [];
-  }
-  const aligned = [];
-  for (const dir of workspaceDirs) {
-    const packageJsonPath = path.join(dir, 'package.json');
-    if (!(await pathExists(packageJsonPath))) continue;
-    for (const args of alignmentInstalls(await readJson(packageJsonPath), table)) {
-      await runCommand('npm', args, dir);
-      aligned.push(`${path.relative(rootDir, dir) || '.'}: ${args.filter((arg) => !arg.startsWith('-') && arg !== 'install').join(' ')}`);
-    }
-  }
-  return aligned;
 }
 
 async function readPackageName(packageJsonPath) {
@@ -1299,6 +1279,24 @@ async function main() {
       logger.step('Namespace was already applied to workspace/frontend/backend.');
     }
 
+    // A scaffolder's declared range that rejects a decided version is never aligned silently:
+    // stop until the user decided each one, before anything is installed.
+    const alignment = await planScaffoldAlignment({ rootDir, workspaceDirs: [rootDir, frontendDir, backendDir] });
+    if (!alignment.table) console.log(`No decided version table (${VERSION_CHECK_PATH}); scaffolded versions kept.`);
+    if (alignment.pending.length > 0) {
+      for (const conflict of alignment.pending) {
+        console.log(
+          conflict.kind === 'scaffold'
+            ? `Scaffold conflict ${conflictKey(conflict)}: the template declares ${conflict.package} "${conflict.declaredRange}" in ${conflict.workspace}, which does not accept the decided ${conflict.decided}.`
+            : `Version conflict ${conflictKey(conflict)} is undecided.`,
+        );
+        for (const option of conflict.options) console.log(`  ${option.id}: ${option.label}`);
+      }
+      logger.step(`Stopped for version decisions: ${alignment.pending.map(conflictKey).join(', ')}.`);
+      await logger.success();
+      return DECISION_EXIT_CODE;
+    }
+
     for (const depName of ROOT_DEV_PACKAGES) {
       const installed = await ensureDependency({
         rootDir,
@@ -1323,10 +1321,12 @@ async function main() {
       logger.step(`${depName} dependency ${installed ? 'installed' : 'already present'} in ${backendPath}.`);
     }
 
-    const aligned = await alignScaffoldedPackages({ rootDir, workspaceDirs: [rootDir, frontendDir, backendDir] });
-    if (aligned.length > 0) {
-      console.log(`Aligned scaffolded packages with the decided versions: ${aligned.join('; ')}`);
-      logger.step(`Scaffolded packages aligned with the decided versions: ${aligned.join('; ')}.`);
+    for (const { dir, args } of alignment.installs) {
+      const target = path.relative(rootDir, dir) || '.';
+      const specs = args.filter((arg) => arg !== 'install' && !arg.startsWith('-')).join(' ');
+      console.log(`Aligning ${target} with the decided versions: ${specs}`);
+      await runCommand('npm', args, dir);
+      logger.step(`${target} aligned with the decided versions: ${specs}.`);
     }
 
     await patchRootPackageJson(rootDir, scope);
@@ -1435,7 +1435,12 @@ async function main() {
   }
 }
 
-main().catch((error) => {
-  console.error(error.message || error);
-  process.exit(1);
-});
+main().then(
+  (code) => {
+    if (code) process.exit(code);
+  },
+  (error) => {
+    console.error(error.message || error);
+    process.exit(1);
+  },
+);

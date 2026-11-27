@@ -9,7 +9,7 @@ description: Use when starting a new project from the starter kit, or resuming a
 
 Bootstraps a TurboRepo monorepo (Next.js frontend + NestJS backend + shared kernel) from the starter kit. It asks four questions, stores the answers in `.claude/skills/.env/skills.config.json`, then runs the setup steps one by one through `scripts/bootstrap.mjs`. Finished steps are recorded in `.claude/skills/.env/bootstrap-state.json`, so an interrupted run resumes where it stopped.
 
-Before anything is installed, the first step (`check-versions`) resolves the latest stable release of every package the kit will install, checks each one's `peerDependencies` against the others, and records the result in `.claude/skills/.env/version-check.json`. When releases do not work together, the bootstrap stops and the user decides; every install then uses exactly the decided versions. The table is kept, so a resumed run installs what the user approved instead of newer releases.
+Before anything is installed, the first step (`check-versions`) resolves the latest stable release of every package the kit will install, checks each one's `peerDependencies` against the others, and records the result in `.claude/skills/.env/version-check.json`. When releases do not work together, the bootstrap stops and the user decides; after the decisions, the versions they changed are checked again, until nothing is left to decide. Later, `config-project` compares the ranges the scaffolders (create-turbo, create-next-app, the Nest CLI) declared with the decided table, and a range that rejects a decided version is a decision too, never a silent change. Every install then uses exactly the decided versions. The table is kept, so a resumed run installs what the user approved instead of newer releases, and it is committed with the project: skills that add a package later take the range the project already declares, then this table.
 
 Not meant to be re-run on a project that is already in use.
 
@@ -39,24 +39,25 @@ The flags are merged over the stored answers and saved before any step runs. The
 | 2 | `MISSING <fields>` or `INVALID <message>` | Ask only the missing or invalid answers, then re-run. After `--version-decision`, see step 2a. |
 | 1 | `ERROR <message>` | Internal failure unrelated to the answers (for example an unreadable file). Show the message and stop; do not ask the user about answers. |
 | 3 | `AGENT_STEP <stepId>` | Do the step (step 3), then re-run. |
-| 4 | `DECISION check-versions` | Ask the user about each version conflict (step 2a); recording the answers continues the bootstrap. |
+| 4 | `DECISION <stepId>` (`check-versions` or `config-project`) | Ask the user about each undecided conflict (step 2a); recording the answers continues the bootstrap. |
 
 Before the last line, the bootstrap prints every package it keeps below its latest stable release as `name  version  (latest X)`. Show that table to the user.
 
 ### 2a. Version conflicts
 
-Read `.claude/skills/.env/version-check.json`. Each entry in `conflicts` whose `<package>><peer>` key has no entry in `decisions` is undecided. Ask about them with `AskUserQuestion`, one question per conflict (several conflicts fit in one round, up to its question limit):
+Read `.claude/skills/.env/version-check.json`. A conflict is undecided when its key has no entry in `decisions`. The key is `<package>><peer>` for a peer conflict and `<workspace>:<package>` for a scaffold conflict (`kind: "scaffold"`). Ask about all undecided ones with `AskUserQuestion`, one question per conflict (several fit in one round, up to its question limit):
 
-- Explain in plain words which package needs which: "`<package>` `<version>` supports `<peer>` `<peerRange>`, but the latest `<peer>` is `<peerLatest>`."
-- One choice per entry in `options`, using its `label` and the exact versions in its `changes`. When `peer-compatible` exists, put it first and add "(Recommended)" to it. `force-latest` warns that the install or the build may fail.
+- Peer conflict: explain which package needs which: "`<package>` `<version>` supports `<peer>` `<peerRange>`, but `<peer>` is at `<peerLatest>`." When `peer-compatible` exists, put it first and add "(Recommended)" to it. `force-latest` warns that the install or the build may fail.
+- Scaffold conflict: "The `<workspace>` template declares `<package>` `<declaredRange>`; the decided version is `<decided>`." Put `keep-scaffold` first with "(Recommended)" (the template was published against its range; the workspace then keeps it while the rest of the project uses the decided version). `align` installs the decided version there, and the template may not build with it.
+- One choice per entry in `options`, using its `label` and the exact versions it sets.
 
 Only the user's answers decide; never pick an option for them, even when one looks obvious. Then record every answer and continue:
 
 ```bash
-node .claude/skills/new-project/scripts/bootstrap.mjs --version-decision "<package>><peer>=<optionId>" [--version-decision ...]
+node .claude/skills/new-project/scripts/bootstrap.mjs --version-decision "<key>=<optionId>" [--version-decision ...]
 ```
 
-An unknown conflict or option ends with `INVALID <message>` (exit 2): re-read the file and ask again. A recorded decision is never asked again.
+An unknown conflict or option ends with `INVALID <message>` (exit 2): re-read the file and ask again. A recorded decision is never asked again. A new `DECISION` after the answers means the re-check found new conflicts; ask about those the same way.
 
 ### 3. Agent steps
 
