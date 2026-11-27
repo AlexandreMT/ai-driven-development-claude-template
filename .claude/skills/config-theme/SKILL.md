@@ -15,10 +15,10 @@ The target is fixed, the source is not. Every theme fills the same contract (`re
 Nothing else in the project changes. Tokens missing from the theme file keep the kit default (`assets/default-theme.json`) and are printed as `kept the kit default for: ...`. Shared components use only contract tokens, so the theme restyles every screen.
 
 ```bash
-node .claude/skills/config-theme/scripts/apply-theme.mjs --theme <file> [--source "<where the style came from>"]
+node .claude/skills/config-theme/scripts/apply-theme.mjs --theme <file> [--source-file <file with where the style came from>]
 ```
 
-With `--source`, the script also writes `docs/style-source.md` (the source, the date, the tokens that kept the default, the re-derive command).
+With `--source-file` (or `--source '<text>'`, single-quoted, for a re-derive by hand), the script also writes `docs/style-source.md` (the source, the date, the tokens that kept the default, the re-derive command). Free text never goes into a shell command you build: write it to a file with the Write tool and pass `--source-file`.
 
 ## Default mode
 
@@ -40,18 +40,20 @@ node .claude/skills/config-theme/scripts/apply-theme.mjs --theme .claude/skills/
    - a URL: the browser (computed styles of the body, buttons, cards, inputs, menus);
    - screenshots or images: read the image and sample the colors you see;
    - anything else described in text: ask the user only for what you cannot find.
-2. **Fill the contract.** Write `.claude/skills/.env/theme.json` in the shape of `references/theme-contract.md`: pick `mode` from the source's page background, map each source color to the token whose role matches (surfaces, text on them, primary action, borders, focus ring, chart series, side panel), keep each `<token>`/`<token>-foreground` pair readable, and use Google Fonts families for `fonts`. Leave out what the source does not give you: the script keeps the default and lists it.
+2. **Fill the contract.** Write `.claude/skills/.env/theme.json` in the shape of `references/theme-contract.md`: pick `mode` from the source's page background, map each source color to the token whose role matches (surfaces, text on them, primary action, borders, focus ring, chart series, side panel), keep each `<token>`/`<token>-foreground` pair readable, and use Google Fonts families for `fonts`. Prefer variable fonts; for a family that is not variable, list the weights the source uses in `fonts.sansWeights` / `fonts.monoWeights` (for example `["400", "700"]`), or `next build` fails. Leave out what the source does not give you: the script keeps the default and lists it.
 3. **Apply:**
 
+   Write the source description (where the style came from) with the Write tool to `.claude/skills/.env/theme-source.txt`, then run:
+
    ```bash
-   node .claude/skills/config-theme/scripts/apply-theme.mjs --theme .claude/skills/.env/theme.json --source "<where>"
+   node .claude/skills/config-theme/scripts/apply-theme.mjs --theme .claude/skills/.env/theme.json --source-file .claude/skills/.env/theme-source.txt
    ```
 
-4. **Show it.** Start the dev servers (configurations in `.claude/launch.json`), screenshot `/` and `/dashboard`, and show them to the user with the list of tokens that kept the default. Ask the user to approve; on change requests, edit `theme.json`, re-run step 3 and show again.
+4. **Show it.** Start the dev servers with `npm run dev` from the project root (Bash, `run_in_background: true`; `.claude/launch.json` is rendered later in the bootstrap, so it does not exist yet), screenshot `/` and `/dashboard`, and show them to the user with the list of tokens that kept the default. Ask the user to approve; on change requests, edit `theme.json`, re-run step 3 and show again.
 5. **Finish.** When bootstrapping, after approval run `node .claude/skills/new-project/scripts/bootstrap.mjs --mark-done config-theme` and re-run the bootstrap as `/new-project` says. Report the tokens that kept the default.
 
 A new kind of source changes only step 1, never the script.
 
 ## Re-deriving on a project in use
 
-Same command, with the updated theme file (`docs/style-source.md` says where the style came from). Only the marked block in `globals.css` and `src/app/theme.ts` change; project CSS outside the markers stays. When `globals.css` has no markers yet (a project that predates them), the script inserts the block after `@import "tailwindcss";`: then delete the old `:root` token values and the `@theme inline` color, radius and font entries that the block now owns, so they do not override it. Running `config-shared-frontend` again resets `globals.css` to empty markers, so run this skill after it.
+Same command, with the updated theme file (`docs/style-source.md` says where the style came from, and gives the command with the source single-quoted). On a project in use, the dev servers can also be started from the configurations in `.claude/launch.json`. Only the marked block in `globals.css` and `src/app/theme.ts` change; project CSS outside the markers stays. When `globals.css` has no markers yet (a project that predates them), the script inserts the block after `@import "tailwindcss";`: then delete the old `:root` token values and the `@theme inline` color, radius and font entries that the block now owns, so they do not override it. Running `config-shared-frontend` again resets `globals.css` to empty markers, so run this skill after it.

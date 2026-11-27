@@ -9,6 +9,7 @@ import { promisify } from 'node:util';
 import {
   fontImportName,
   normalizeTheme,
+  renderStyleSource,
   renderThemeModule,
   renderTokenBlock,
   replaceTokenBlock,
@@ -192,4 +193,38 @@ test('CLI fails clearly when globals.css is missing', async () => {
     runCli('node', [cliPath, '--theme', defaultThemePath], { cwd: rootDir }),
     (error) => /globals\.css not found/.test(error.stderr) && error.code === 1,
   );
+});
+
+test('the re-derive command single-quotes the source, so no shell expands it', () => {
+  const doc = renderStyleSource({ source: "Bob's site $(touch x) `id` \"q\"", date: '2026-11-27', defaulted: [] });
+  assert.match(doc, /--source 'Bob'\\''s site \$\(touch x\) `id` "q"'\n/);
+});
+
+test('CLI reads the source text from --source-file', async () => {
+  const rootDir = await fs.mkdtemp(path.join(os.tmpdir(), 'config-theme-'));
+  const appDir = path.join(rootDir, 'apps', 'frontend', 'src', 'app');
+  await fs.mkdir(appDir, { recursive: true });
+  await fs.writeFile(path.join(appDir, 'globals.css'), '@import "tailwindcss";\n');
+  const sourceFile = path.join(rootDir, 'source.txt');
+  await fs.writeFile(sourceFile, 'The "Brand" folder; $(whoami)\n');
+  await runCli('node', [cliPath, '--theme', defaultThemePath, '--source-file', sourceFile], { cwd: rootDir });
+  assert.match(await read(path.join(rootDir, 'docs', 'style-source.md')), /- Source: The "Brand" folder; \$\(whoami\)\n/);
+  await assert.rejects(
+    runCli('node', [cliPath, '--theme', defaultThemePath, '--source-file', sourceFile, '--source', 'x'], { cwd: rootDir }),
+    (error) => /--source or --source-file, not both/.test(error.stderr),
+  );
+});
+
+test('a non-variable family gets the weights the theme lists', () => {
+  const { theme, defaulted } = normalizeTheme({ fonts: { sans: 'Roboto', sansWeights: ['400', '700'], mono: 'Roboto Mono' } }, defaults);
+  assert.deepEqual(theme.fonts.sansWeights, ['400', '700']);
+  assert.equal(defaulted.includes('fonts.sansWeights'), false);
+  const module = renderThemeModule(theme);
+  assert.match(module, /const fontSans = Roboto\(\{ subsets: \['latin'\], weight: \['400', '700'\], variable: '--font-sans' \}\);/);
+  assert.match(module, /const fontMono = Roboto_Mono\(\{ subsets: \['latin'\], variable: '--font-mono' \}\);/);
+});
+
+test('font weights must be a list of weights like "400"', () => {
+  assert.throws(() => normalizeTheme({ fonts: { monoWeights: '400' } }, defaults), /fonts\.monoWeights must be a list/);
+  assert.throws(() => normalizeTheme({ fonts: { monoWeights: ['bold'] } }, defaults), /fonts\.monoWeights must be a list/);
 });

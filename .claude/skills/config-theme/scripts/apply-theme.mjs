@@ -44,6 +44,7 @@ export const COLOR_TOKENS = [
 ];
 const MODES = ['dark', 'light'];
 const FONT_ROLES = ['sans', 'mono'];
+const FONT_WEIGHT = /^[1-9]00$/;
 const MARKER_START = '/* theme:start */';
 const MARKER_END = '/* theme:end */';
 const TAILWIND_IMPORT = '@import "tailwindcss";';
@@ -81,6 +82,16 @@ export function normalizeTheme(input, defaults) {
     FONT_ROLES.map((role) => [role, pick(`fonts.${role}`, fontsInput[role], defaults.fonts[role])]),
   );
   for (const role of FONT_ROLES) fontImportName(fonts[role]);
+  // A family that is not a variable font needs its weights (next/font fails the build without them).
+  for (const role of FONT_ROLES) {
+    const key = `${role}Weights`;
+    const weights = fontsInput[key];
+    if (weights === undefined) continue;
+    if (!Array.isArray(weights) || weights.length === 0 || !weights.every((weight) => typeof weight === 'string' && FONT_WEIGHT.test(weight))) {
+      throw new Error(`fonts.${key} must be a list of weights like ["400", "700"] (got ${JSON.stringify(weights)})`);
+    }
+    fonts[key] = weights;
+  }
 
   const radius = pick('radius', source.radius, defaults.radius);
 
@@ -153,12 +164,14 @@ export function renderThemeModule(theme) {
   const imports = [...new Set([sans, mono])].join(', ');
   const themeClassName = theme.mode === 'dark' ? `'dark ' + fontClassName` : 'fontClassName';
 
+  const weight = (weights) => (weights ? ` weight: [${weights.map((value) => `'${value}'`).join(', ')}],` : '');
+
   return [
     '// Written by config-theme (.claude/skills/config-theme): re-run it instead of editing this file.',
     `import { ${imports} } from 'next/font/google';`,
     '',
-    `const fontSans = ${sans}({ subsets: ['latin'], variable: '--font-sans' });`,
-    `const fontMono = ${mono}({ subsets: ['latin'], variable: '--font-mono' });`,
+    `const fontSans = ${sans}({ subsets: ['latin'],${weight(theme.fonts.sansWeights)} variable: '--font-sans' });`,
+    `const fontMono = ${mono}({ subsets: ['latin'],${weight(theme.fonts.monoWeights)} variable: '--font-mono' });`,
     '',
     'const fontClassName = `${fontSans.variable} ${fontMono.variable}`;',
     '',
@@ -166,6 +179,9 @@ export function renderThemeModule(theme) {
     '',
   ].join('\n');
 }
+
+// A POSIX single-quoted shell word: nothing inside is expanded; `'` becomes `'\''`.
+const shellQuote = (text) => `'${String(text).replace(/'/g, "'\\''")}'`;
 
 export function renderStyleSource({ source, date, defaulted }) {
   const kept = defaulted.length > 0 ? defaulted.map((key) => `- \`${key}\``) : ['- none: every token came from the source'];
@@ -185,7 +201,7 @@ export function renderStyleSource({ source, date, defaulted }) {
     'Read the source again, update the theme file, then run from the project root:',
     '',
     '```bash',
-    `node .claude/skills/config-theme/scripts/apply-theme.mjs --theme .claude/skills/.env/theme.json --source ${JSON.stringify(source)}`,
+    `node .claude/skills/config-theme/scripts/apply-theme.mjs --theme .claude/skills/.env/theme.json --source ${shellQuote(source)}`,
     '```',
     '',
   ].join('\n');
@@ -234,10 +250,13 @@ export async function applyTheme({ rootDir, themePath, source }) {
 }
 
 async function main() {
-  const { values } = parseArgs({ options: { theme: { type: 'string' }, source: { type: 'string' } } });
-  if (!values.theme) throw new Error('usage: apply-theme.mjs --theme <file> [--source <text>]');
-  const source = values.source?.trim();
-  if (source === '') throw new Error('--source must not be empty');
+  const { values } = parseArgs({ options: { theme: { type: 'string' }, source: { type: 'string' }, 'source-file': { type: 'string' } } });
+  if (!values.theme) throw new Error('usage: apply-theme.mjs --theme <file> [--source <text> | --source-file <file>]');
+  if (values.source !== undefined && values['source-file'] !== undefined) throw new Error('pass --source or --source-file, not both');
+  // --source-file keeps free text out of the shell: the agent writes it with its Write tool.
+  const rawSource = values['source-file'] !== undefined ? await fs.readFile(values['source-file'], 'utf8') : values.source;
+  const source = rawSource?.trim();
+  if (source === '') throw new Error('the theme source must not be empty');
 
   const rootDir = process.cwd();
   const { theme, defaulted, appDir } = await applyTheme({ rootDir, themePath: values.theme, source });

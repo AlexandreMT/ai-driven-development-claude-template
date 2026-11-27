@@ -23,7 +23,7 @@ Shared components use only these tokens (Tailwind classes such as `bg-card`, `te
 ```
 
 - `mode`: `"dark"` or `"light"` (anything else fails with `mode must be "dark" or "light"`). One mode per project, no toggle. Dark sets `color-scheme: dark` and adds the `dark` class to `<html>`, so `dark:` variants apply; light sets `color-scheme: light` and never adds it.
-- `fonts.sans`, `fonts.mono`: Google Fonts family names as `next/font/google` exports them, with spaces (`"IBM Plex Sans"` is imported as `IBM_Plex_Sans`). Prefer variable fonts: a family that is not variable needs a `weight` option that `theme.ts` does not write.
+- `fonts.sans`, `fonts.mono`: Google Fonts family names as `next/font/google` exports them, with spaces (`"IBM Plex Sans"` is imported as `IBM_Plex_Sans`). Prefer variable fonts. A family that is not variable needs its weights: list them in `fonts.sansWeights` / `fonts.monoWeights` (strings such as `["400", "700"]`), and `theme.ts` passes them as the loader's `weight`; without them `next build` fails for that family.
 - `radius`: base corner radius (CSS length). `rounded-lg` is the radius, `rounded-md`/`rounded-sm` are 2px/4px smaller, `rounded-xl` 4px larger.
 - `colors.<token>`: any CSS color (`hsl(...)`, `oklch(...)`, `#rrggbb`). A token name outside the list below fails (`unknown token colors.<name>`), so a typo never goes unnoticed.
 
