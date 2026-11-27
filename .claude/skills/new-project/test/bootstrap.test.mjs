@@ -6,7 +6,6 @@ import path from 'node:path';
 import { afterEach, beforeEach, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { buildSteps, markStepDone, mergeAnswers, readBootstrapState, runBootstrap, spawnCommand } from '../scripts/bootstrap.mjs';
-import { planPackageSet } from '../../utils/version-check.mjs';
 
 const skillsDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 let rootDir;
@@ -36,7 +35,7 @@ test('buildSteps orders steps and switches theme to agent in source mode', () =>
   const ids = buildSteps(answers({ theme: { mode: 'source', source: 'figma: file X' } })).map((s) => [s.id, s.kind]);
   assert.deepEqual(
     ids.map(([id]) => id),
-    ['check-versions', 'config-project', 'config-shared-package', 'config-prisma', 'config-shared-backend', 'config-shared-frontend', 'config-i18n', 'config-theme', 'render-project-files', 'verify', 'git-init'],
+    ['config-project', 'config-shared-package', 'config-prisma', 'config-shared-backend', 'config-shared-frontend', 'config-i18n', 'config-theme', 'render-project-files', 'verify', 'git-init'],
   );
   assert.deepEqual(ids.find(([id]) => id === 'config-theme'), ['config-theme', 'agent']);
 });
@@ -84,21 +83,6 @@ test('runBootstrap stops at an unfinished agent step; --mark-done lets it contin
   assert.equal((await runBootstrap({ rootDir, steps, run: noop })).status, 'done');
 });
 
-test('runBootstrap stops at an undecided decision step and runs it again on every run', async () => {
-  let pending = true;
-  const checks = [];
-  const steps = [{ id: 'v', kind: 'decision', check: async (dir) => (checks.push(dir), { pending }) }, script('a')];
-  const ran = [];
-  assert.deepEqual(await pick(runBootstrap({ rootDir, steps, run: async (argv) => ran.push(argv[1]) })), { status: 'decision', stepId: 'v' });
-  assert.deepEqual(ran, []);
-  pending = false;
-  assert.equal((await runBootstrap({ rootDir, steps, run: async (argv) => ran.push(argv[1]) })).status, 'done');
-  assert.deepEqual(ran, ['a']);
-  assert.deepEqual((await readBootstrapState(rootDir)).completed, ['v', 'a']);
-  await runBootstrap({ rootDir, steps, run: noop });
-  assert.deepEqual(checks, [rootDir, rootDir, rootDir]);
-});
-
 test('a script that exits with the decision code stops as a decision and runs again next time', async () => {
   const steps = [script('a'), script('b')];
   let decide = true;
@@ -116,12 +100,6 @@ test('a script that exits with the decision code stops as a decision and runs ag
 
 test('spawnCommand reports the exit code of a failed command', async () => {
   await assert.rejects(spawnCommand(['node', '-e', 'process.exit(4)'], rootDir), (error) => error.exitCode === 4);
-});
-
-test('a failing decision step is reported as failed', async () => {
-  const steps = [{ id: 'v', kind: 'decision', check: async () => { throw new Error('registry down'); } }];
-  const result = await runBootstrap({ rootDir, steps, run: noop });
-  assert.deepEqual([result.status, result.stepId, result.error.message], ['failed', 'v', 'registry down']);
 });
 
 test('git-init is skipped when .git already exists', async () => {
@@ -182,7 +160,8 @@ test('CLI reports an internal failure as ERROR with exit 1', async () => {
   assert.match(lastLine(result), /^ERROR /);
 });
 
-// A recorded version table that covers every planned package, with one undecided conflict.
+// A recorded version table with one undecided conflict. config-project is a stub that, like the
+// real one, exits with the decision code while a conflict is undecided; every other step is done.
 async function projectWithVersionConflict() {
   await kitCopy();
   const stored = answers();
@@ -190,13 +169,25 @@ async function projectWithVersionConflict() {
     path.join(rootDir, '.claude/skills/.env/skills.config.json'),
     JSON.stringify({ defaults: { sharedModulePath: 'packages/shared', frontendAppPath: 'apps/frontend', backendAppPath: 'apps/backend', ...stored } }),
   );
-  const resolved = { ...Object.fromEntries(planPackageSet(stored).map((name) => [name, '1.0.0'])), 'ts-jest': '29.4.15', typescript: '7.0.2' };
+  await writeFile(
+    path.join(rootDir, '.claude/skills/config-project/scripts/project-init.mjs'),
+    [
+      "import { readVersionCheck, undecidedConflicts } from '../../utils/version-check.mjs';",
+      'const state = await readVersionCheck(process.cwd());',
+      "if (undecidedConflicts(state).length > 0) process.exit(4);",
+      '',
+    ].join('\n'),
+  );
+  const resolved = { 'ts-jest': '29.4.15', typescript: '7.0.2', jest: '30.5.2' };
   const conflict = {
+    kind: 'peer',
+    workspace: 'packages/shared',
     package: 'ts-jest',
     version: '29.4.15',
     peer: 'typescript',
     peerRange: '>=4.3 <7',
-    peerLatest: '7.0.2',
+    peerVersion: '7.0.2',
+    scaffold: [],
     options: [
       { id: 'peer-compatible', label: 'Keep ts-jest 29.4.15 and use typescript 6.0.3', changes: { typescript: '6.0.3' } },
       { id: 'force-latest', label: 'Keep both; the install or the build may fail', changes: {} },
@@ -204,39 +195,34 @@ async function projectWithVersionConflict() {
   };
   await writeFile(
     path.join(rootDir, '.claude/skills/.env/version-check.json'),
-    // `verified` already holds the table the decision leads to, so the re-check of changed
-    // versions has nothing to do and the test needs no registry.
-    JSON.stringify({ checkedAt: '2026-11-27T00:00:00.000Z', resolved, conflicts: [conflict], decisions: {}, decided: resolved, verified: { ...resolved, typescript: '6.0.3' } }),
+    JSON.stringify({ checkedAt: '2026-11-27T00:00:00.000Z', scaffold: {}, resolved, conflicts: [conflict], decisions: {}, decided: resolved, verified: resolved }),
   );
-  // Every other step is already done, so the run ends right after the version check.
-  const others = buildSteps(stored).map((step) => step.id).filter((id) => id !== 'check-versions');
+  const others = buildSteps(stored).map((step) => step.id).filter((id) => id !== 'config-project');
   await writeFile(path.join(rootDir, '.claude/skills/.env/bootstrap-state.json'), JSON.stringify({ completed: others }));
 }
 const versionState = async () => JSON.parse(await readFile(path.join(rootDir, '.claude/skills/.env/version-check.json'), 'utf8'));
 
-test('CLI exits 4 on an undecided version conflict', async () => {
+test('CLI exits 4 when config-project stops for a version decision', async () => {
   await projectWithVersionConflict();
   const result = cli();
   assert.equal(result.status, 4);
-  assert.equal(lastLine(result), 'DECISION check-versions');
-  assert.match(result.stdout, /ts-jest 29\.4\.15 needs typescript ">=4\.3 <7"; the latest typescript is 7\.0\.2/);
+  assert.equal(lastLine(result), 'DECISION config-project');
+  assert.equal((await readBootstrapState(rootDir)).completed.includes('config-project'), false);
 });
 
-test('CLI records a version decision, applies it and does not ask again', async () => {
+test('CLI records a version decision, continues, and does not ask again', async () => {
   await projectWithVersionConflict();
   const decided = cli('--version-decision', 'ts-jest>typescript=peer-compatible');
   assert.equal(decided.status, 0, decided.stdout);
   assert.equal(lastLine(decided), 'DONE');
-  assert.match(decided.stdout, /typescript +6\.0\.3 +\(latest 7\.0\.2\)/);
   const state = await versionState();
   assert.deepEqual(state.decisions, { 'ts-jest>typescript': 'peer-compatible' });
   assert.equal(state.decided.typescript, '6.0.3');
-  assert.ok((await readBootstrapState(rootDir)).completed.includes('check-versions'));
+  assert.ok((await readBootstrapState(rootDir)).completed.includes('config-project'));
 
   const again = cli();
   assert.equal(again.status, 0);
   assert.doesNotMatch(again.stdout, /DECISION/);
-  assert.equal((await versionState()).checkedAt, '2026-11-27T00:00:00.000Z');
 });
 
 test('CLI refuses an unknown version decision with exit 2', async () => {

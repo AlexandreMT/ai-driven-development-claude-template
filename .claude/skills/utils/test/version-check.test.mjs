@@ -6,15 +6,16 @@ import { afterEach, beforeEach, test } from 'node:test';
 import { compareVersions } from '../npm-versions.mjs';
 import {
   VERSION_CHECK_PATH,
-  checkVersions,
+  checkProject,
   decidedSpec,
   decidedSpecs,
   ensureVersionCheck,
-  findScaffoldConflicts,
   planPackageSet,
+  planPackageTargets,
+  planVersionGroups,
   projectRange,
   projectSpec,
-  planVersionGroups,
+  readScaffoldFacts,
   recordDecisions,
   undecidedConflicts,
   versionTable,
@@ -57,6 +58,8 @@ const TEST_STACK_RANGES = {
   'typescript@>=4.3 <7': ['5.9.3', '6.0.2', '6.0.3'],
   'typescript@>=4.3 <6': ['5.9.3'],
 };
+const KERNEL = 'packages/shared';
+const options = (conflict) => conflict.options.map(({ id, changes }) => [id, changes]);
 
 let rootDir;
 beforeEach(async () => {
@@ -64,43 +67,81 @@ beforeEach(async () => {
 });
 afterEach(() => rm(rootDir, { recursive: true, force: true }));
 
-const writeState = async (state) => {
-  await mkdir(path.join(rootDir, '.claude/skills/.env'), { recursive: true });
-  await writeFile(path.join(rootDir, VERSION_CHECK_PATH), JSON.stringify(state));
+const writeJson = async (file, value) => {
+  await mkdir(path.dirname(path.join(rootDir, file)), { recursive: true });
+  await writeFile(path.join(rootDir, file), JSON.stringify(value));
 };
+const writeState = (state) => writeJson(VERSION_CHECK_PATH, state);
 const readState = async () => JSON.parse(await readFile(path.join(rootDir, VERSION_CHECK_PATH), 'utf8'));
 
-test('without conflicts every package resolves to its highest stable release', async () => {
-  const { view } = fakeRegistry(
-    { jest: TEST_STACK.jest, typescript: TEST_STACK.typescript, prisma: { '7.9.0': {}, '7.10.1': {}, '8.0.0-rc.36': {} } },
-  );
-  const { resolved, conflicts } = await checkVersions(['jest', 'typescript', 'prisma'], { view });
+test('without conflicts every kit package resolves to its highest stable release', async () => {
+  const { view } = fakeRegistry({ jest: TEST_STACK.jest, typescript: TEST_STACK.typescript, prisma: { '7.9.0': {}, '7.10.1': {}, '8.0.0-rc.36': {} } });
+  const { resolved, conflicts } = await checkProject({ facts: {}, targets: { [KERNEL]: ['jest', 'typescript', 'prisma'] }, view });
   assert.deepEqual(resolved, { jest: '30.5.2', typescript: '7.0.2', prisma: '7.10.1' });
   assert.deepEqual(conflicts, []);
 });
 
-test('a peer range that excludes the latest peer is a conflict with computed options', async () => {
+test('a kit package whose peer range skips the latest kit peer is a conflict', async () => {
   const { view } = fakeRegistry(TEST_STACK, TEST_STACK_RANGES);
-  const { resolved, conflicts } = await checkVersions(['ts-jest', 'typescript', 'jest'], { view });
+  const { resolved, conflicts } = await checkProject({ facts: {}, targets: { [KERNEL]: ['ts-jest', 'typescript', 'jest'] }, view });
   assert.deepEqual(resolved, { 'ts-jest': '29.4.15', typescript: '7.0.2', jest: '30.5.2' });
   assert.equal(conflicts.length, 1);
   const [conflict] = conflicts;
   assert.deepEqual(
     { ...conflict, options: undefined },
-    { kind: 'peer', package: 'ts-jest', version: '29.4.15', peer: 'typescript', peerRange: '>=4.3 <7', peerLatest: '7.0.2', options: undefined },
+    { kind: 'peer', workspace: KERNEL, package: 'ts-jest', version: '29.4.15', peer: 'typescript', peerRange: '>=4.3 <7', peerVersion: '7.0.2', scaffold: [], options: undefined },
   );
-  assert.deepEqual(
-    conflict.options.map(({ id, changes }) => ({ id, changes })),
-    [
-      { id: 'peer-compatible', changes: { typescript: '6.0.3' } },
-      { id: 'force-latest', changes: {} },
-    ],
-  );
+  assert.deepEqual(options(conflict), [
+    ['peer-compatible', { typescript: '6.0.3' }],
+    ['force-latest', {}],
+  ]);
   assert.match(conflict.options[0].label, /typescript 6\.0\.3/);
   assert.match(conflict.options[1].label, /may fail/);
 });
 
-test('an older dependent that accepts the latest peer gives the dependent-compatible option', async () => {
+test('a kit package that rejects a scaffolded package can only move itself', async () => {
+  const { view } = fakeRegistry(
+    {
+      '@nestjs/config': { '4.0.2': { '@nestjs/common': '^10.0.0 || ^11.0.0' }, '5.0.0': { '@nestjs/common': '^12.0.0' } },
+      '@nestjs/common': { '11.1.6': {}, '12.6.3': {} },
+    },
+    { '@nestjs/common@^12.0.0': ['12.6.3'], '@nestjs/common@^10.0.0 || ^11.0.0': ['10.4.0', '11.1.6'] },
+  );
+  const { conflicts } = await checkProject({
+    facts: { 'apps/backend': { '@nestjs/common': '11.1.6' } },
+    targets: { 'apps/backend': ['@nestjs/config'] },
+    view,
+  });
+  assert.deepEqual(
+    conflicts.map((c) => [c.workspace, c.package, c.peer, c.peerVersion, c.scaffold, options(c)]),
+    [['apps/backend', '@nestjs/config', '@nestjs/common', '11.1.6', ['@nestjs/common'], [['dependent-compatible', { '@nestjs/config': '4.0.2' }], ['force-latest', {}]]]],
+  );
+});
+
+test("a scaffolded package's peer range moves the kit package, never the scaffolded one", async () => {
+  const { view } = fakeRegistry(
+    { 'host-app': { '1.0.0': { 'ui-kit': '^2.0.0' } }, 'ui-kit': { '2.4.0': {}, '3.0.0': {} } },
+    { 'ui-kit@^2.0.0': ['2.4.0'] },
+  );
+  const { conflicts } = await checkProject({ facts: { 'apps/frontend': { 'host-app': '1.0.0' } }, targets: { 'apps/frontend': ['ui-kit'] }, view });
+  assert.deepEqual(
+    conflicts.map((c) => [c.package, c.peer, c.scaffold, options(c)]),
+    [['host-app', 'ui-kit', ['host-app'], [['peer-compatible', { 'ui-kit': '2.4.0' }], ['force-latest', {}]]]],
+  );
+});
+
+test('scaffolded packages are never questioned, and workspaces do not see each other', async () => {
+  const { view } = fakeRegistry(TEST_STACK, TEST_STACK_RANGES);
+  const { conflicts } = await checkProject({
+    // The Nest template's own ts-jest/typescript pair, and a kit jest in another workspace.
+    facts: { 'apps/backend': { 'ts-jest': '29.4.15', typescript: '7.0.2' } },
+    targets: { [KERNEL]: ['jest'] },
+    view,
+  });
+  assert.deepEqual(conflicts, []);
+});
+
+test('an older dependent that accepts the peer gives the dependent-compatible option', async () => {
   const { view } = fakeRegistry(
     {
       'widget-plugin': { '1.4.0': { 'widget-host': '^2.0.0' }, '1.5.0': { 'widget-host': '^2.0.0' }, '2.0.0': { 'widget-host': '^3.0.0' } },
@@ -108,14 +149,11 @@ test('an older dependent that accepts the latest peer gives the dependent-compat
     },
     { 'widget-host@^3.0.0': undefined, 'widget-host@^2.0.0': ['2.2.0', '2.3.0'] },
   );
-  const { conflicts } = await checkVersions(['widget-plugin', 'widget-host'], { view });
-  assert.deepEqual(
-    conflicts[0].options.map(({ id, changes }) => ({ id, changes })),
-    [
-      { id: 'dependent-compatible', changes: { 'widget-plugin': '1.5.0' } },
-      { id: 'force-latest', changes: {} },
-    ],
-  );
+  const { conflicts } = await checkProject({ facts: {}, targets: { 'apps/frontend': ['widget-plugin', 'widget-host'] }, view });
+  assert.deepEqual(options(conflicts[0]), [
+    ['dependent-compatible', { 'widget-plugin': '1.5.0' }],
+    ['force-latest', {}],
+  ]);
   assert.match(conflicts[0].options[0].label, /widget-plugin 1\.5\.0/);
 });
 
@@ -128,24 +166,35 @@ test('packages released together share one version, and options move them togeth
     },
     { 'typescript@>=7.1': ['7.1.0-rc'], 'typescript@>=5.4': ['5.9.3', '6.0.2', '6.0.3', '7.0.2'] },
   );
-  const { resolved, conflicts } = await checkVersions(['prisma', '@prisma/client', 'typescript'], { view, groups: [['prisma', '@prisma/client']] });
+  const { resolved, conflicts } = await checkProject({
+    facts: {},
+    targets: { 'apps/backend': ['prisma', '@prisma/client', 'typescript'] },
+    view,
+    groups: [['prisma', '@prisma/client']],
+  });
   assert.deepEqual(resolved, { prisma: '7.10.1', '@prisma/client': '7.10.1', typescript: '7.0.2' });
   assert.deepEqual(
-    conflicts.map((c) => [c.package, c.peer, c.options.map((o) => [o.id, o.changes])]),
+    conflicts.map((c) => [c.package, c.peer, options(c)]),
     [['@prisma/client', 'typescript', [['dependent-compatible', { prisma: '7.9.0', '@prisma/client': '7.9.0' }], ['force-latest', {}]]]],
   );
 });
 
 const conflictState = () => ({
   checkedAt: '2026-11-27T00:00:00.000Z',
+  scaffold: {},
+  targets: { [KERNEL]: ['ts-jest', 'typescript', 'jest'] },
   resolved: { 'ts-jest': '29.4.15', typescript: '7.0.2', jest: '30.5.2' },
+  peers: {},
   conflicts: [
     {
+      kind: 'peer',
+      workspace: KERNEL,
       package: 'ts-jest',
       version: '29.4.15',
       peer: 'typescript',
       peerRange: '>=4.3 <7',
-      peerLatest: '7.0.2',
+      peerVersion: '7.0.2',
+      scaffold: [],
       options: [
         { id: 'peer-compatible', label: 'x', changes: { typescript: '6.0.3' } },
         { id: 'force-latest', label: 'y', changes: {} },
@@ -169,7 +218,7 @@ test('an unknown conflict or option is refused', () => {
   assert.throws(() => recordDecisions(conflictState(), { 'ts-jest>typescript': 'newest' }), /"newest" is not an option for ts-jest>typescript/);
 });
 
-test('the table lists every package that is not at its latest stable release', () => {
+test('the table lists every kit package that is not at its latest stable release', () => {
   const state = recordDecisions(conflictState(), { 'ts-jest>typescript': 'peer-compatible' });
   assert.deepEqual(versionTable(state), ['typescript  6.0.3  (latest 7.0.2)']);
   assert.deepEqual(versionTable(conflictState()), []);
@@ -183,23 +232,32 @@ test('decidedSpec reads the decided table and never guesses', async () => {
   await assert.rejects(decidedSpec(rootDir, 'next'), { message: 'next has no decided version; run /new-project' });
 });
 
-test('ensureVersionCheck checks once and keeps the recorded table', async () => {
-  const registry = fakeRegistry(TEST_STACK, TEST_STACK_RANGES);
-  const names = ['ts-jest', 'typescript', 'jest'];
-  const first = await ensureVersionCheck({ rootDir, names, view: registry.view, now: () => '2026-11-27T10:00:00.000Z' });
+const noFacts = async () => ({});
+
+test('ensureVersionCheck reads the scaffold once, records it, and keeps the checked table', async () => {
+  const registry = fakeRegistry({ ...TEST_STACK, next: { '16.4.6': {} } }, TEST_STACK_RANGES);
+  let factReads = 0;
+  const readFacts = async () => (factReads++, { 'apps/frontend': { next: '16.4.6' } });
+  const targets = { [KERNEL]: ['ts-jest', 'typescript', 'jest'], 'apps/frontend': ['next'] };
+  const first = await ensureVersionCheck({ rootDir, targets, readFacts, view: registry.view, now: () => '2026-11-27T10:00:00.000Z' });
   assert.equal(first.checkedAt, '2026-11-27T10:00:00.000Z');
+  assert.deepEqual(first.scaffold, { 'apps/frontend': { next: '16.4.6' } });
+  // A package the scaffolder installed is a fact, not a kit package.
+  assert.deepEqual(first.targets, { [KERNEL]: ['ts-jest', 'typescript', 'jest'], 'apps/frontend': [] });
+  assert.equal('next' in first.decided, false);
   assert.deepEqual(await readState(), first);
   assert.equal(undecidedConflicts(first).length, 1);
 
   await writeState(recordDecisions(first, { 'ts-jest>typescript': 'peer-compatible' }));
   registry.calls.length = 0;
-  const rechecked = await ensureVersionCheck({ rootDir, names, view: registry.view });
+  const rechecked = await ensureVersionCheck({ rootDir, targets, readFacts, view: registry.view });
   assert.equal(rechecked.decided.typescript, '6.0.3');
-  assert.deepEqual(rechecked.conflicts.length, 1);
+  assert.equal(rechecked.conflicts.length, 1);
   assert.deepEqual(registry.calls.filter((call) => call.endsWith('peerDependencies')), ['typescript@6.0.3 peerDependencies']);
   const offline = async () => assert.fail('a recorded, re-checked table is not checked again');
-  const again = await ensureVersionCheck({ rootDir, names: ['typescript', 'jest'], view: offline });
+  const again = await ensureVersionCheck({ rootDir, targets, readFacts, view: offline });
   assert.equal(again.decided.typescript, '6.0.3');
+  assert.equal(factReads, 1);
 });
 
 test('after a decision the changed versions are checked again, until no conflict is undecided', async () => {
@@ -207,55 +265,110 @@ test('after a decision the changed versions are checked again, until no conflict
     { ...TEST_STACK, 'type-checker': { '1.0.0': { typescript: '>=5' }, '2.0.0': { typescript: '>=7.0.0' } } },
     { ...TEST_STACK_RANGES, 'typescript@>=7.0.0': ['7.0.2'], 'typescript@>=5': ['5.9.3', '6.0.2', '6.0.3', '7.0.2'] },
   );
-  const names = ['ts-jest', 'typescript', 'jest', 'type-checker'];
-  const first = await ensureVersionCheck({ rootDir, names, view: registry.view });
+  const targets = { [KERNEL]: ['ts-jest', 'typescript', 'jest', 'type-checker'] };
+  const first = await ensureVersionCheck({ rootDir, targets, readFacts: noFacts, view: registry.view });
   assert.deepEqual(undecidedConflicts(first).map((c) => `${c.package}>${c.peer}`), ['ts-jest>typescript']);
 
   // typescript 6.0.3 satisfies ts-jest, but not type-checker 2.0.0: a new conflict to decide.
   await writeState(recordDecisions(first, { 'ts-jest>typescript': 'peer-compatible' }));
-  const second = await ensureVersionCheck({ rootDir, names, view: registry.view });
+  const second = await ensureVersionCheck({ rootDir, targets, readFacts: noFacts, view: registry.view });
   const [added] = undecidedConflicts(second);
-  assert.deepEqual([added.package, added.version, added.peer, added.peerLatest], ['type-checker', '2.0.0', 'typescript', '6.0.3']);
-  assert.deepEqual(
-    added.options.map((o) => [o.id, o.changes]),
-    [
-      ['peer-compatible', { typescript: '7.0.2' }],
-      ['dependent-compatible', { 'type-checker': '1.0.0' }],
-      ['force-latest', {}],
-    ],
-  );
+  assert.deepEqual([added.package, added.version, added.peer, added.peerVersion], ['type-checker', '2.0.0', 'typescript', '6.0.3']);
+  assert.deepEqual(options(added), [
+    ['peer-compatible', { typescript: '7.0.2' }],
+    ['dependent-compatible', { 'type-checker': '1.0.0' }],
+    ['force-latest', {}],
+  ]);
 
   await writeState(recordDecisions(second, { 'type-checker>typescript': 'dependent-compatible' }));
-  const third = await ensureVersionCheck({ rootDir, names, view: registry.view });
+  const third = await ensureVersionCheck({ rootDir, targets, readFacts: noFacts, view: registry.view });
   assert.deepEqual(undecidedConflicts(third), []);
   assert.deepEqual([third.decided.typescript, third.decided['type-checker']], ['6.0.3', '1.0.0']);
   const offline = async () => assert.fail('nothing changed since the last check');
-  await ensureVersionCheck({ rootDir, names, view: offline });
+  await ensureVersionCheck({ rootDir, targets, readFacts: noFacts, view: offline });
 });
 
-test('a scaffolder range that rejects the decided version is a scaffold conflict', async () => {
-  const view = async (spec) => ({ 'typescript@^5': ['5.8.3', '5.9.3'], 'jest@^30.0.0': ['30.5.2'] })[spec];
-  const found = await findScaffoldConflicts(
-    [{ workspace: 'apps/backend', pkg: { devDependencies: { typescript: '^5', jest: '^30.0.0', eslint: '^9' } } }],
-    { typescript: '6.0.3', jest: '30.5.2' },
-    { view },
+test('two decisions that set one package to different versions are a new conflict, never last-wins', async () => {
+  const registry = fakeRegistry(
+    { ...TEST_STACK, 'old-linter': { '1.0.0': { typescript: '>=4 <6' } } },
+    { ...TEST_STACK_RANGES, 'typescript@>=4 <6': ['5.9.3'] },
   );
-  assert.deepEqual(
-    found.map((c) => [c.kind, c.workspace, c.package, c.declaredRange, c.decided, c.options.map((o) => [o.id, o.changes])]),
-    [['scaffold', 'apps/backend', 'typescript', '^5', '6.0.3', [['keep-scaffold', {}], ['align', {}]]]],
-  );
-  const state = { ...conflictState(), conflicts: [...conflictState().conflicts, ...found] };
-  assert.deepEqual(undecidedConflicts(state).map((c) => c.package), ['ts-jest', 'typescript']);
-  const decided = recordDecisions(state, { 'apps/backend:typescript': 'keep-scaffold' });
-  assert.deepEqual(decided.decisions, { 'apps/backend:typescript': 'keep-scaffold' });
-  assert.equal(decided.decided.typescript, '7.0.2');
+  const targets = { [KERNEL]: ['ts-jest', 'typescript', 'jest', 'old-linter'] };
+  const first = await ensureVersionCheck({ rootDir, targets, readFacts: noFacts, view: registry.view });
+  assert.deepEqual(undecidedConflicts(first).map((c) => `${c.package}>${c.peer}`), ['ts-jest>typescript', 'old-linter>typescript']);
+
+  await writeState(recordDecisions(first, { 'ts-jest>typescript': 'peer-compatible', 'old-linter>typescript': 'peer-compatible' }));
+  const clash = await ensureVersionCheck({ rootDir, targets, readFacts: noFacts, view: registry.view });
+  const [choice] = undecidedConflicts(clash);
+  assert.equal(choice.kind, 'choice');
+  assert.equal(choice.package, 'typescript');
+  assert.deepEqual(options(choice), [
+    ['version-6.0.3', { typescript: '6.0.3' }],
+    ['version-5.9.3', { typescript: '5.9.3' }],
+  ]);
+  assert.match(choice.options[1].label, /old-linter>typescript/);
+  assert.equal(clash.decided.typescript, '7.0.2', 'no decision wins while the choice is open');
+
+  await writeState(recordDecisions(clash, { 'choose:typescript': 'version-5.9.3' }));
+  const settled = await ensureVersionCheck({ rootDir, targets, readFacts: noFacts, view: registry.view });
+  assert.deepEqual(undecidedConflicts(settled), []);
+  assert.equal(settled.decided.typescript, '5.9.3');
+});
+
+test('ensureVersionCheck checks again when the answers need packages the table lacks, keeping the scaffold and valid decisions', async () => {
+  const registry = fakeRegistry({ ...TEST_STACK, prisma: { '7.10.1': {} } }, TEST_STACK_RANGES);
+  let factReads = 0;
+  const readFacts = async () => (factReads++, {});
+  const first = await ensureVersionCheck({ rootDir, targets: { [KERNEL]: ['ts-jest', 'typescript', 'jest'] }, readFacts, view: registry.view });
+  await writeState(recordDecisions(first, { 'ts-jest>typescript': 'peer-compatible' }));
+  const next = await ensureVersionCheck({
+    rootDir,
+    targets: { [KERNEL]: ['ts-jest', 'typescript', 'jest'], 'apps/backend': ['prisma'] },
+    readFacts,
+    view: registry.view,
+  });
+  assert.equal(next.resolved.prisma, '7.10.1');
+  assert.deepEqual(next.decisions, { 'ts-jest>typescript': 'peer-compatible' });
+  assert.equal(next.decided.typescript, '6.0.3');
+  assert.equal(factReads, 1);
+});
+
+test('the scaffold facts are the installed versions, else the newest release of the declared range', async () => {
+  await writeJson('package.json', { workspaces: ['apps/*', 'packages/*'], devDependencies: { typescript: '7.0.2' } });
+  // Hoisted for another workspace; the root's own range does not accept it.
+  await writeJson('node_modules/typescript/package.json', { version: '5.9.3' });
+  await writeJson('apps/frontend/package.json', { dependencies: { next: '^16' } });
+  await writeJson('apps/frontend/node_modules/next/package.json', { version: '16.4.6' });
+  await writeJson('apps/backend/package.json', { dependencies: { '@nestjs/common': '^11.0.1', '@acme/shared': '*', local: 'file:../local' } });
+  await writeJson('packages/shared/package.json', { name: '@acme/shared' });
+  const ranges = { 'next@^16': ['16.4.6'], 'typescript@7.0.2': ['7.0.2'], '@nestjs/common@^11.0.1': ['11.0.1', '11.1.6', '11.2.0-rc.1'] };
+  const view = async (spec, field) => (field === 'version' && spec in ranges ? ranges[spec] : assert.fail(`unexpected ${spec} ${field}`));
+  assert.deepEqual(await readScaffoldFacts(rootDir, ['.', 'apps/frontend', 'apps/backend'], { view }), {
+    '.': { typescript: '7.0.2' },
+    'apps/frontend': { next: '16.4.6' },
+    'apps/backend': { '@nestjs/common': '11.1.6' },
+  });
+});
+
+test('the kit packages go to the workspace each skill installs them in', () => {
+  const paths = { frontend: 'apps/frontend', backend: 'apps/backend', shared: 'packages/shared' };
+  const jwt = planPackageTargets({ auth: 'jwt' }, paths);
+  const none = planPackageTargets({ auth: 'none' }, paths);
+  assert.deepEqual(Object.keys(none), ['.', 'apps/backend', 'apps/frontend', 'packages/shared']);
+  assert.ok(none['.'].includes('turbo') && none['.'].includes('prettier') && none['.'].includes('ts-node'));
+  for (const name of ['dotenv', 'prisma', '@prisma/client', '@prisma/adapter-pg', 'pg', '@nestjs/config']) assert.ok(none['apps/backend'].includes(name), name);
+  for (const name of ['next-intl', 'lucide-react']) assert.ok(none['apps/frontend'].includes(name), name);
+  for (const name of ['typescript', 'jest', 'ts-jest', '@types/jest']) assert.ok(none['packages/shared'].includes(name), name);
+  for (const name of ['@nestjs/jwt', '@nestjs/passport', 'passport', 'passport-jwt', '@types/passport-jwt']) {
+    assert.ok(jwt['apps/backend'].includes(name), name);
+    assert.equal(none['apps/backend'].includes(name), false, name);
+  }
+  // The scaffolders' packages are facts, not kit packages.
+  for (const name of ['next', 'react', '@nestjs/core']) assert.equal(planPackageSet({ auth: 'jwt' }).includes(name), false, name);
+  assert.deepEqual(planVersionGroups(), [['prisma', '@prisma/client', '@prisma/adapter-pg']]);
 });
 
 test('a package added after the bootstrap takes the range the project declares, then the table', async () => {
-  const writeJson = async (file, value) => {
-    await mkdir(path.dirname(path.join(rootDir, file)), { recursive: true });
-    await writeFile(path.join(rootDir, file), JSON.stringify(value));
-  };
   await writeJson('package.json', { workspaces: ['apps/*', 'packages/*'], devDependencies: { turbo: '^2.6.0' } });
   await writeJson('packages/shared/package.json', { devDependencies: { jest: '^30.5.2' } });
   await writeState({ resolved: { typescript: '7.0.2' }, conflicts: [], decisions: {}, decided: { typescript: '6.0.3', jest: '29.7.0' } });
@@ -264,28 +377,4 @@ test('a package added after the bootstrap takes the range the project declares, 
   assert.equal(await projectSpec(rootDir, 'turbo'), 'turbo@^2.6.0');
   assert.equal(await projectSpec(rootDir, 'typescript'), 'typescript@6.0.3');
   await assert.rejects(projectSpec(rootDir, 'next'), { message: 'next has no decided version; run /new-project' });
-});
-
-test('ensureVersionCheck checks again when the answers need packages the table lacks, keeping valid decisions', async () => {
-  const registry = fakeRegistry({ ...TEST_STACK, prisma: { '7.10.1': {} } }, TEST_STACK_RANGES);
-  const first = await ensureVersionCheck({ rootDir, names: ['ts-jest', 'typescript', 'jest'], view: registry.view });
-  await writeState(recordDecisions(first, { 'ts-jest>typescript': 'peer-compatible' }));
-  const next = await ensureVersionCheck({ rootDir, names: ['ts-jest', 'typescript', 'jest', 'prisma'], view: registry.view });
-  assert.equal(next.resolved.prisma, '7.10.1');
-  assert.deepEqual(next.decisions, { 'ts-jest>typescript': 'peer-compatible' });
-  assert.equal(next.decided.typescript, '6.0.3');
-});
-
-test('the package set follows the answers', () => {
-  const jwt = planPackageSet({ auth: 'jwt' });
-  const none = planPackageSet({ auth: 'none' });
-  assert.equal(new Set(jwt).size, jwt.length);
-  for (const name of ['next', 'react', 'react-dom', '@nestjs/core', '@nestjs/common', '@nestjs/platform-express', 'typescript', 'jest', 'ts-jest', '@types/jest', 'turbo', 'prisma', '@prisma/client', '@prisma/adapter-pg', 'pg', 'next-intl', 'lucide-react', '@nestjs/config']) {
-    assert.ok(none.includes(name), name);
-  }
-  for (const name of ['@nestjs/jwt', '@nestjs/passport', 'passport', 'passport-jwt', '@types/passport-jwt']) {
-    assert.ok(jwt.includes(name), name);
-    assert.equal(none.includes(name), false, name);
-  }
-  assert.deepEqual(planVersionGroups(), [['prisma', '@prisma/client', '@prisma/adapter-pg']]);
 });

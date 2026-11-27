@@ -10,8 +10,20 @@ import { packageManagerField } from './package-manager-field.mjs';
 import { buildEnvEntries, upsertEnvContent, KEEP_EXISTING_ENV_KEYS } from './env-entries.mjs';
 import { createSkillRunLogger } from '../../utils/skill-run-log.mjs';
 import { createSkillRunOps } from '../../utils/skill-run-ops.mjs';
-import { conflictKey, decidedSpec, DECISION_EXIT_CODE, VERSION_CHECK_PATH } from '../../utils/version-check.mjs';
-import { BACKEND_PACKAGES, planScaffoldAlignment, ROOT_DEV_PACKAGES } from './project-dependencies.mjs';
+import {
+  conflictKey,
+  decidedSpec,
+  DECISION_EXIT_CODE,
+  describeConflict,
+  ensureVersionCheck,
+  planPackageTargets,
+  planVersionGroups,
+  readScaffoldFacts,
+  undecidedConflicts,
+  VERSION_CHECK_PATH,
+  versionTable,
+} from '../../utils/version-check.mjs';
+import { BACKEND_PACKAGES, ROOT_DEV_PACKAGES } from './project-dependencies.mjs';
 
 let activeRunLogger = null;
 let activeRunOps = null;
@@ -1279,23 +1291,25 @@ async function main() {
       logger.step('Namespace was already applied to workspace/frontend/backend.');
     }
 
-    // A scaffolder's declared range that rejects a decided version is never aligned silently:
-    // stop until the user decided each one, before anything is installed.
-    const alignment = await planScaffoldAlignment({ rootDir, workspaceDirs: [rootDir, frontendDir, backendDir] });
-    if (!alignment.table) console.log(`No decided version table (${VERSION_CHECK_PATH}); scaffolded versions kept.`);
-    if (alignment.pending.length > 0) {
-      for (const conflict of alignment.pending) {
-        console.log(
-          conflict.kind === 'scaffold'
-            ? `Scaffold conflict ${conflictKey(conflict)}: the template declares ${conflict.package} "${conflict.declaredRange}" in ${conflict.workspace}, which does not accept the decided ${conflict.decided}.`
-            : `Version conflict ${conflictKey(conflict)} is undecided.`,
-        );
-        for (const option of conflict.options) console.log(`  ${option.id}: ${option.label}`);
-      }
-      logger.step(`Stopped for version decisions: ${alignment.pending.map(conflictKey).join(', ')}.`);
+    // The scaffold is in place: resolve and check the versions of every package the kit adds,
+    // against the scaffold and each other, before anything is installed.
+    const versions = await ensureVersionCheck({
+      rootDir,
+      targets: planPackageTargets({ auth }, { frontend: frontendPath, backend: backendPath, shared: skillConfig.defaults.sharedModulePath }),
+      readFacts: () => readScaffoldFacts(rootDir, ['.', frontendPath, backendPath]),
+      groups: planVersionGroups(),
+    });
+    const belowLatest = versionTable(versions);
+    if (belowLatest.length > 0) console.log(['Versions below their latest stable release:', ...belowLatest.map((row) => `  ${row}`)].join('\n'));
+    const pending = undecidedConflicts(versions);
+    if (pending.length > 0) {
+      for (const conflict of pending) console.log(describeConflict(conflict).join('\n'));
+      console.log(`Decide each conflict from ${VERSION_CHECK_PATH}, then re-run /new-project with --version-decision <key>=<optionId>.`);
+      logger.step(`Stopped for version decisions: ${pending.map(conflictKey).join(', ')}.`);
       await logger.success();
       return DECISION_EXIT_CODE;
     }
+    logger.step(`Versions checked (${VERSION_CHECK_PATH}).`);
 
     for (const depName of ROOT_DEV_PACKAGES) {
       const installed = await ensureDependency({
@@ -1319,14 +1333,6 @@ async function main() {
       });
       if (!installed) console.log(`Dependency already present in ${backendPath}: ${depName}`);
       logger.step(`${depName} dependency ${installed ? 'installed' : 'already present'} in ${backendPath}.`);
-    }
-
-    for (const { dir, args } of alignment.installs) {
-      const target = path.relative(rootDir, dir) || '.';
-      const specs = args.filter((arg) => arg !== 'install' && !arg.startsWith('-')).join(' ');
-      console.log(`Aligning ${target} with the decided versions: ${specs}`);
-      await runCommand('npm', args, dir);
-      logger.step(`${target} aligned with the decided versions: ${specs}.`);
     }
 
     await patchRootPackageJson(rootDir, scope);

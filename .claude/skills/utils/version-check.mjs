@@ -1,16 +1,19 @@
 import { promises as fs } from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
-import { BACKEND_PACKAGES, ROOT_DEV_PACKAGES, SCAFFOLDED_PACKAGES } from '../config-project/scripts/project-dependencies.mjs';
+import { BACKEND_PACKAGES, ROOT_DEV_PACKAGES } from '../config-project/scripts/project-dependencies.mjs';
 import { DEV_DEPENDENCIES as SHARED_DEV_DEPENDENCIES } from '../config-shared-package/scripts/apply.mjs';
 import { FRONTEND_UI_PACKAGES } from '../config-shared-frontend/scripts/apply.mjs';
 import { I18N_PACKAGES } from '../config-i18n/scripts/apply.mjs';
 import { MODULE_TEST_DEPENDENCIES } from '../config-new-module/scripts/module-test-dependencies.mjs';
 import { compareVersions, isStableVersion, latestStableVersion, npmView } from './npm-versions.mjs';
 
-// /new-project resolves the latest stable release of every package the kit installs, checks each
-// one's peerDependencies against the others, and lets the user decide each conflict. The decided
-// table is the only source of versions for the kit's installs (`decidedSpec`).
+// The scaffolders (create-turbo, create-next-app, the Nest CLI, each at @latest) publish a set that
+// works together: what they installed is a fact, recorded as `scaffold` and never questioned.
+// After they ran, config-project resolves every package the kit adds to the latest stable release
+// and checks the peerDependencies both ways inside each workspace (kit on kit, kit on scaffold,
+// scaffold on kit). A conflict is the user's decision; a decision can only move a kit package.
+// The decided table is the only source of versions for the kit's installs (`decidedSpec`).
 
 const require = createRequire(import.meta.url);
 const { databasePackages } = require('../config-prisma/scripts/init-prisma-backend.js');
@@ -21,25 +24,30 @@ export const VERSION_CHECK_PATH = '.claude/skills/.env/version-check.json';
 // as `DECISION <stepId>` (exit 4 as well).
 export const DECISION_EXIT_CODE = 4;
 const VIEW_CONCURRENCY = 8;
+const MAX_SETTLE_ROUNDS = 20;
 const ANY_RANGE = new Set(['', '*', 'x', 'X']);
+const DEFAULT_PATHS = { frontend: 'apps/frontend', backend: 'apps/backend', shared: 'packages/shared' };
 
-// Every package the kit ends up with for these answers, the scaffolders' included.
-export function planPackageSet(answers) {
-  const names = [
-    ...ROOT_DEV_PACKAGES,
-    ...BACKEND_PACKAGES,
-    ...SCAFFOLDED_PACKAGES.frontend,
-    ...SCAFFOLDED_PACKAGES.backend,
-    ...SHARED_DEV_DEPENDENCIES,
-    ...databasePackages().dependencies,
-    ...databasePackages().devDependencies,
-    ...requiredBackendDependencies(answers.auth),
-    ...requiredBackendDevDependencies(answers.auth),
-    ...FRONTEND_UI_PACKAGES,
-    ...I18N_PACKAGES,
-    ...MODULE_TEST_DEPENDENCIES,
-  ];
-  return [...new Set(names)];
+// The packages the kit adds, by the workspace each skill installs them in.
+export function planPackageTargets(answers, paths = DEFAULT_PATHS) {
+  const db = databasePackages();
+  const targets = {
+    '.': ROOT_DEV_PACKAGES,
+    [paths.backend]: [
+      ...BACKEND_PACKAGES,
+      ...db.dependencies,
+      ...db.devDependencies,
+      ...requiredBackendDependencies(answers.auth),
+      ...requiredBackendDevDependencies(answers.auth),
+    ],
+    [paths.frontend]: [...FRONTEND_UI_PACKAGES, ...I18N_PACKAGES],
+    [paths.shared]: [...SHARED_DEV_DEPENDENCIES, ...MODULE_TEST_DEPENDENCIES],
+  };
+  return Object.fromEntries(Object.entries(targets).map(([workspace, names]) => [workspace, [...new Set(names)]]));
+}
+
+export function planPackageSet(answers, paths = DEFAULT_PATHS) {
+  return [...new Set(Object.values(planPackageTargets(answers, paths)).flat())];
 }
 
 // Packages released together that must share one version.
@@ -61,6 +69,8 @@ async function mapLimit(items, limit, fn) {
 }
 
 const newest = (versions) => versions.filter(isStableVersion).sort(compareVersions).at(-1);
+const unique = (items) => [...new Set(items)];
+const sameTable = (a = {}, b = {}) => Object.keys({ ...a, ...b }).every((name) => a[name] === b[name]);
 
 // `npm view <name>@<range> version` lists the versions npm matches; one call per range.
 function rangeEvaluator(view) {
@@ -74,21 +84,26 @@ function rangeEvaluator(view) {
   return { matching, accepts };
 }
 
-function groupIndex(set, groups) {
+function checkContext(view, kitNames, groups) {
   const groupOf = new Map();
   for (const group of groups) {
-    const members = group.filter((name) => set.includes(name));
+    const members = group.filter((name) => kitNames.includes(name));
     for (const name of members) groupOf.set(name, members);
   }
-  return groupOf;
+  const together = (name, version) => Object.fromEntries((groupOf.get(name) ?? [name]).map((member) => [member, version]));
+  return { view, ranges: rangeEvaluator(view), groupOf, together };
 }
 
-// `name` at `version` declares `peer` in `peerRange`, which rejects `peerVersion`. The options keep
-// one side and move the other, or keep both; `ceiling` is the newest release `name` may take.
-async function peerConflict({ view, ranges, together }, { name, version, peer, peerRange, peerVersion, ceiling }) {
+const kitNamesOf = (targets) => unique(Object.values(targets).flat());
+
+// `name` at `version` declares `peer` in `peerRange`, which rejects `peerVersion`. Options move
+// only kit packages: the peer to the newest release inside the range, or the dependent to its
+// newest release (up to `ceiling`, its latest) that accepts the peer; or both stay.
+async function peerConflict({ view, ranges, together }, pair) {
+  const { workspace, name, version, peer, peerRange, peerVersion, ceiling, nameFixed, peerFixed } = pair;
   const options = [];
 
-  const compatiblePeer = newest(await ranges.matching(peer, peerRange));
+  const compatiblePeer = peerFixed ? undefined : newest(await ranges.matching(peer, peerRange));
   if (compatiblePeer) {
     options.push({
       id: 'peer-compatible',
@@ -97,20 +112,22 @@ async function peerConflict({ view, ranges, together }, { name, version, peer, p
     });
   }
 
-  const releases = [(await view(`${name}@<=${ceiling}`, ['version', 'peerDependencies'])) ?? []]
-    .flat()
-    .map((entry) => (typeof entry === 'string' ? { version: entry } : entry))
-    .filter((entry) => isStableVersion(entry.version) && entry.version !== version)
-    .sort((a, b) => compareVersions(b.version, a.version));
-  for (const entry of releases) {
-    const range = entry.peerDependencies?.[peer];
-    if (range && (await ranges.accepts(peer, range, peerVersion))) {
-      options.push({
-        id: 'dependent-compatible',
-        label: `Keep ${peer} ${peerVersion} and use ${name} ${entry.version}, the newest ${name} that accepts it`,
-        changes: together(name, entry.version),
-      });
-      break;
+  if (!nameFixed) {
+    const releases = [(await view(`${name}@<=${ceiling}`, ['version', 'peerDependencies'])) ?? []]
+      .flat()
+      .map((entry) => (typeof entry === 'string' ? { version: entry } : entry))
+      .filter((entry) => isStableVersion(entry.version) && entry.version !== version)
+      .sort((a, b) => compareVersions(b.version, a.version));
+    for (const entry of releases) {
+      const range = entry.peerDependencies?.[peer];
+      if (range && (await ranges.accepts(peer, range, peerVersion))) {
+        options.push({
+          id: 'dependent-compatible',
+          label: `Keep ${peer} ${peerVersion} and use ${name} ${entry.version}, the newest ${name} that accepts it`,
+          changes: together(name, entry.version),
+        });
+        break;
+      }
     }
   }
 
@@ -119,140 +136,180 @@ async function peerConflict({ view, ranges, together }, { name, version, peer, p
     label: `Keep ${name} ${version} and ${peer} ${peerVersion} anyway; the install or the build may fail`,
     changes: {},
   });
-  return { kind: 'peer', package: name, version, peer, peerRange, peerLatest: peerVersion, options };
+  const scaffold = [...(nameFixed ? [name] : []), ...(peerFixed ? [peer] : [])];
+  return { kind: 'peer', workspace, package: name, version, peer, peerRange, peerVersion, scaffold, options };
 }
 
-// Every pair where a package's peer range rejects the version its peer has in `versions`.
-// `involves` limits the check to pairs where one side is in it.
-async function findPeerConflicts(context, { set, versions, peers, ceilings, groupOf, involves }) {
+// In each workspace, every pair where a package's peer range rejects the version its peer has
+// there, unless both are scaffold facts. `involves` limits the check to pairs with one side in it.
+// `peers` (keyed `name@version`) is a cache this fills.
+async function findConflicts(context, { facts, targets, versions, resolved, peers, involves }) {
+  const peersOf = async (name, version) => {
+    const key = `${name}@${version}`;
+    if (!(key in peers)) peers[key] = (await context.view(key, 'peerDependencies')) ?? {};
+    return peers[key];
+  };
   const found = [];
-  for (const name of set) {
-    for (const [peer, peerRange] of Object.entries(peers[name] ?? {})) {
-      if (peer === name || !set.includes(peer) || groupOf.get(name)?.includes(peer)) continue;
-      if (involves && !involves.includes(name) && !involves.includes(peer)) continue;
-      if (await context.ranges.accepts(peer, peerRange, versions[peer])) continue;
-      found.push({ name, version: versions[name], peer, peerRange, peerVersion: versions[peer], ceiling: ceilings[name] });
+  const seen = new Set();
+  for (const workspace of unique([...Object.keys(facts), ...Object.keys(targets)])) {
+    const fixed = facts[workspace] ?? {};
+    const present = { ...fixed, ...Object.fromEntries((targets[workspace] ?? []).map((name) => [name, versions[name]])) };
+    const names = Object.keys(present);
+    await mapLimit(names, VIEW_CONCURRENCY, (name) => peersOf(name, present[name]));
+    for (const name of names) {
+      for (const [peer, peerRange] of Object.entries(peers[`${name}@${present[name]}`])) {
+        if (peer === name || !(peer in present) || (peer in fixed && name in fixed)) continue;
+        if (context.groupOf.get(name)?.includes(peer)) continue;
+        if (involves && !involves.includes(name) && !involves.includes(peer)) continue;
+        const key = `${name}>${peer}`;
+        if (seen.has(key) || (await context.ranges.accepts(peer, peerRange, present[peer]))) continue;
+        seen.add(key);
+        found.push({
+          workspace,
+          name,
+          version: present[name],
+          peer,
+          peerRange,
+          peerVersion: present[peer],
+          ceiling: resolved[name] ?? present[name],
+          nameFixed: name in fixed,
+          peerFixed: peer in fixed,
+        });
+      }
     }
   }
   return mapLimit(found, VIEW_CONCURRENCY, (pair) => peerConflict(context, pair));
 }
 
-function checkContext(view, set, groups) {
-  const groupOf = groupIndex(set, groups);
-  const together = (name, version) => Object.fromEntries((groupOf.get(name) ?? [name]).map((member) => [member, version]));
-  return { view, ranges: rangeEvaluator(view), together, groupOf };
-}
-
-const peersAt = (view, names, versions) =>
-  mapLimit(names, VIEW_CONCURRENCY, async (name) => [name, (await view(`${name}@${versions[name]}`, 'peerDependencies')) ?? {}]);
-
-export async function checkVersions(names, { view = npmView, groups = [] } = {}) {
-  const set = [...new Set(names)];
-  const context = checkContext(view, set, groups);
+// `targets`: the kit packages per workspace (already without the scaffold's own packages).
+export async function checkProject({ facts, targets, view = npmView, groups = [] }) {
+  const kitNames = kitNamesOf(targets);
+  const context = checkContext(view, kitNames, groups);
   const latest = Object.fromEntries(
-    await mapLimit(set, VIEW_CONCURRENCY, async (name) => [name, await latestStableVersion(name, { view })]),
+    await mapLimit(kitNames, VIEW_CONCURRENCY, async (name) => [name, await latestStableVersion(name, { view })]),
   );
   // A group takes the lowest of its members' latest releases, so every member has it.
   const resolved = Object.fromEntries(
-    set.map((name) => [name, (context.groupOf.get(name) ?? [name]).map((member) => latest[member]).sort(compareVersions)[0]]),
+    kitNames.map((name) => [name, (context.groupOf.get(name) ?? [name]).map((member) => latest[member]).sort(compareVersions)[0]]),
   );
-  const peers = Object.fromEntries(await peersAt(view, set, resolved));
-  const conflicts = await findPeerConflicts(context, { set, versions: resolved, peers, ceilings: resolved, groupOf: context.groupOf });
+  const peers = {};
+  const conflicts = await findConflicts(context, { facts, targets, versions: resolved, resolved, peers });
   return { resolved, peers, conflicts };
 }
 
-// The decided table changed since its last check: check the peers of the packages whose versions
-// changed again. A new conflict joins the list undecided; one already recorded for the same
-// versions keeps its decision.
-export async function recheckDecided(state, { view = npmView, groups = [] } = {}) {
-  const set = Object.keys(state.decided);
-  const changed = set.filter((name) => state.decided[name] !== state.verified?.[name]);
-  const context = checkContext(view, set, groups);
-  const stale = set.filter((name) => changed.includes(name) || !state.peers?.[name]);
-  const peers = { ...state.peers, ...Object.fromEntries(await peersAt(view, stale, state.decided)) };
-  const found = await findPeerConflicts(context, {
-    set,
-    versions: state.decided,
-    peers,
-    ceilings: state.resolved,
-    groupOf: context.groupOf,
-    involves: changed,
-  });
+// `<package>><peer>` for a peer conflict, `choose:<package>` for a choice between decisions.
+export const conflictKey = (conflict) => (conflict.kind === 'choice' ? `choose:${conflict.package}` : `${conflict.package}>${conflict.peer}`);
 
-  const conflicts = [...state.conflicts];
-  const decisions = { ...state.decisions };
-  for (const conflict of found) {
-    const index = conflicts.findIndex((recorded) => conflictKey(recorded) === conflictKey(conflict));
-    if (index === -1) conflicts.push(conflict);
-    else if (conflicts[index].version !== conflict.version || conflicts[index].peerLatest !== conflict.peerLatest) {
-      conflicts[index] = conflict;
-      delete decisions[conflictKey(conflict)];
+const chosenOption = (state, conflict) => conflict.options.find((option) => option.id === state.decisions[conflictKey(conflict)]);
+
+// The versions each decided peer conflict sets, per package, in conflict order.
+function proposals(state) {
+  const byPackage = {};
+  for (const conflict of state.conflicts) {
+    if (conflict.kind === 'choice') continue;
+    const option = chosenOption(state, conflict);
+    for (const [name, version] of Object.entries(option?.changes ?? {})) {
+      (byPackage[name] ??= []).push({ version, key: conflictKey(conflict) });
     }
   }
-  const next = { ...state, peers, conflicts, decisions };
-  const decided = decideVersions(next);
-  return { ...next, decided, verified: undecidedConflicts(next).length === 0 && sameTable(decided, state.decided) ? decided : state.verified };
+  return byPackage;
 }
 
-const sameTable = (a = {}, b = {}) => Object.keys({ ...a, ...b }).every((name) => a[name] === b[name]);
-
-// A package a scaffolder declared in a workspace, whose range rejects the decided version. The
-// workspace keeps the template's range unless the user chooses to align it.
-export async function findScaffoldConflicts(workspaces, decided, { view = npmView } = {}) {
-  const ranges = rangeEvaluator(view);
-  const conflicts = [];
-  for (const { workspace, pkg } of workspaces) {
-    for (const group of ['dependencies', 'devDependencies']) {
-      for (const [name, declaredRange] of Object.entries(pkg[group] ?? {})) {
-        if (!decided[name] || (await ranges.accepts(name, declaredRange, decided[name]))) continue;
-        conflicts.push({
-          kind: 'scaffold',
-          workspace,
-          package: name,
-          declaredRange,
-          decided: decided[name],
-          options: [
-            {
-              id: 'keep-scaffold',
-              label: `Keep ${name} "${declaredRange}" in ${workspace}, the range its template was published with`,
-              changes: {},
-            },
-            {
-              id: 'align',
-              label: `Install ${name} ${decided[name]} in ${workspace}; the template may not build with it`,
-              changes: {},
-            },
-          ],
-        });
-      }
+// `resolved` with the decided changes applied. A package two decisions set to different versions
+// takes the version its choice conflict decided, and stays unchanged while that is open.
+export function decideVersions(state) {
+  const decided = { ...state.resolved };
+  for (const [name, proposed] of Object.entries(proposals(state))) {
+    const versions = unique(proposed.map((entry) => entry.version));
+    if (versions.length === 1) {
+      decided[name] = versions[0];
+      continue;
     }
-  }
-  return conflicts;
-}
-
-// Adds the conflicts whose key is not recorded yet.
-export function mergeConflicts(state, found) {
-  const known = new Set(state.conflicts.map(conflictKey));
-  const added = found.filter((conflict) => !known.has(conflictKey(conflict)));
-  return added.length === 0 ? state : { ...state, conflicts: [...state.conflicts, ...added] };
-}
-
-// `<package>><peer>` for a peer conflict, `<workspace>:<package>` for a scaffold one.
-export const conflictKey = (conflict) =>
-  conflict.kind === 'scaffold' ? `${conflict.workspace}:${conflict.package}` : `${conflict.package}>${conflict.peer}`;
-
-// `resolved` with the changes of every chosen option applied, in conflict order.
-export function decideVersions({ resolved, conflicts, decisions }) {
-  const decided = { ...resolved };
-  for (const conflict of conflicts) {
-    const option = conflict.options.find((candidate) => candidate.id === decisions[conflictKey(conflict)]);
-    if (option) Object.assign(decided, option.changes);
+    const choice = state.conflicts.find((conflict) => conflict.kind === 'choice' && conflict.package === name);
+    const picked = choice && chosenOption(state, choice)?.changes[name];
+    if (picked && versions.includes(picked)) decided[name] = picked;
   }
   return decided;
 }
 
+// A choice conflict for each package that two decisions set to different versions; a choice whose
+// versions changed is asked again.
+function withChoices(state) {
+  const conflicts = [...state.conflicts];
+  const decisions = { ...state.decisions };
+  for (const [name, proposed] of Object.entries(proposals(state))) {
+    const versions = unique(proposed.map((entry) => entry.version));
+    if (versions.length < 2) continue;
+    const keysFor = (version) => proposed.filter((entry) => entry.version === version).map((entry) => entry.key);
+    const choice = {
+      kind: 'choice',
+      package: name,
+      versions: Object.fromEntries(versions.map((version) => [version, keysFor(version)])),
+      options: versions.map((version) => ({
+        id: `version-${version}`,
+        label: `Use ${name} ${version}, as ${keysFor(version).join(' and ')} chose`,
+        changes: { [name]: version },
+      })),
+    };
+    const index = conflicts.findIndex((conflict) => conflictKey(conflict) === conflictKey(choice));
+    if (index === -1) conflicts.push(choice);
+    else if (JSON.stringify(conflicts[index].versions) !== JSON.stringify(choice.versions)) {
+      conflicts[index] = choice;
+      delete decisions[conflictKey(choice)];
+    }
+  }
+  return { ...state, conflicts, decisions };
+}
+
+// Checks again the pairs that involve a package whose decided version changed since the last
+// clean check. A new conflict joins undecided; one recorded for the same versions keeps its
+// decision; one whose versions changed is replaced and asked again.
+async function recheck(state, { view, groups }) {
+  const changed = Object.keys(state.decided).filter((name) => state.decided[name] !== state.verified?.[name]);
+  const context = checkContext(view, kitNamesOf(state.targets), groups);
+  const peers = { ...state.peers };
+  const found = await findConflicts(context, {
+    facts: state.scaffold,
+    targets: state.targets,
+    versions: state.decided,
+    resolved: state.resolved,
+    peers,
+    involves: changed,
+  });
+  const conflicts = [...state.conflicts];
+  const decisions = { ...state.decisions };
+  let asked = false;
+  for (const conflict of found) {
+    const index = conflicts.findIndex((recorded) => conflictKey(recorded) === conflictKey(conflict));
+    const recorded = conflicts[index];
+    if (index === -1) {
+      conflicts.push(conflict);
+      asked = true;
+    } else if (recorded.version !== conflict.version || recorded.peerVersion !== conflict.peerVersion || recorded.workspace !== conflict.workspace) {
+      conflicts[index] = conflict;
+      delete decisions[conflictKey(conflict)];
+      asked = true;
+    }
+  }
+  const next = { ...state, peers, conflicts, decisions };
+  next.decided = decideVersions(next);
+  return { ...next, verified: asked ? state.verified : next.decided };
+}
+
+// Choices first, then re-checks, until a conflict waits for the user or a check finds nothing new.
+async function settle(state, context) {
+  let current = state;
+  for (let round = 0; round < MAX_SETTLE_ROUNDS; round += 1) {
+    current = withChoices(current);
+    current = { ...current, decided: decideVersions(current) };
+    if (undecidedConflicts(current).length > 0 || sameTable(current.decided, current.verified)) return current;
+    current = await recheck(current, context);
+  }
+  throw new Error(`The version decisions did not settle after ${MAX_SETTLE_ROUNDS} checks; review ${VERSION_CHECK_PATH}`);
+}
+
 export function undecidedConflicts(state) {
-  return state.conflicts.filter((conflict) => !conflict.options.some((option) => option.id === state.decisions[conflictKey(conflict)]));
+  return state.conflicts.filter((conflict) => !chosenOption(state, conflict));
 }
 
 export function recordDecisions(state, decisions) {
@@ -270,7 +327,7 @@ export function recordDecisions(state, decisions) {
   return { ...next, decided: decideVersions(next) };
 }
 
-// `name  version  (latest X)` for every package the decided table keeps below its latest release.
+// `name  version  (latest X)` for every kit package the decided table keeps below its latest release.
 export function versionTable(state) {
   const rows = Object.keys(state.decided)
     .filter((name) => state.decided[name] !== state.resolved[name])
@@ -278,6 +335,16 @@ export function versionTable(state) {
     .map((name) => [name, state.decided[name], `(latest ${state.resolved[name]})`]);
   const widths = [0, 1].map((column) => Math.max(0, ...rows.map((row) => row[column].length)));
   return rows.map(([name, version, latest]) => `${name.padEnd(widths[0])}  ${version.padEnd(widths[1])}  ${latest}`);
+}
+
+// Lines that explain a conflict and its options to the user.
+export function describeConflict(conflict) {
+  const template = (name) => (conflict.scaffold?.includes(name) ? ' (installed by the template)' : '');
+  const head =
+    conflict.kind === 'choice'
+      ? `Version choice ${conflictKey(conflict)}: the decisions set ${conflict.package} to ${Object.keys(conflict.versions).join(' and ')}.`
+      : `Version conflict ${conflictKey(conflict)} in ${conflict.workspace}: ${conflict.package} ${conflict.version}${template(conflict.package)} needs ${conflict.peer} "${conflict.peerRange}", and ${conflict.peer} is ${conflict.peerVersion}${template(conflict.peer)}.`;
+  return [head, ...conflict.options.map((option) => `  ${option.id}: ${option.label}`)];
 }
 
 export async function readVersionCheck(rootDir) {
@@ -295,29 +362,6 @@ export async function writeVersionCheck(rootDir, state) {
   const temp = `${file}.${process.pid}.tmp`;
   await fs.writeFile(temp, `${JSON.stringify(state, null, 2)}\n`);
   await fs.rename(temp, file);
-}
-
-// The recorded table is kept, so a resumed bootstrap installs what the user approved. The check
-// runs again only when there is no table, or the answers now need packages it does not cover;
-// decisions that still match a conflict are kept. Once every conflict is decided, the versions
-// the decisions changed are checked again, until that finds nothing new.
-export async function ensureVersionCheck({ rootDir, names, groups = [], view = npmView, now = () => new Date().toISOString() }) {
-  const recorded = await readVersionCheck(rootDir);
-  let state = recorded;
-  if (!recorded || !names.every((name) => name in recorded.resolved)) {
-    const { resolved, peers, conflicts } = await checkVersions(names, { view, groups });
-    const keys = new Map(conflicts.map((conflict) => [conflictKey(conflict), conflict]));
-    const decisions = Object.fromEntries(
-      Object.entries(recorded?.decisions ?? {}).filter(([key, optionId]) => keys.get(key)?.options.some((option) => option.id === optionId)),
-    );
-    const checked = { checkedAt: now(), resolved, peers, conflicts, decisions, verified: resolved };
-    state = { ...checked, decided: decideVersions(checked) };
-  }
-  while (undecidedConflicts(state).length === 0 && !sameTable(state.decided, state.verified)) {
-    state = await recheckDecided(state, { view, groups });
-  }
-  if (state !== recorded) await writeVersionCheck(rootDir, state);
-  return state;
 }
 
 // `name@<decided version>` for an install; never a guess.
@@ -379,4 +423,63 @@ export async function projectRange(rootDir, name) {
 export async function projectSpec(rootDir, name) {
   const range = await declaredRange(rootDir, name);
   return range ? `${name}@${range}` : decidedSpec(rootDir, name);
+}
+
+// The scaffold as installed: per workspace, every package its package.json declares (local
+// workspace packages and file:/link:/workspace: ranges aside), at the version in node_modules
+// (the workspace's, else the root's) when it matches the declared range, else the newest release
+// npm matches for that range.
+export async function readScaffoldFacts(rootDir, workspaces, { view = npmView } = {}) {
+  const ranges = rangeEvaluator(view);
+  const local = new Set((await projectManifests(rootDir)).map((pkg) => pkg.name).filter(Boolean));
+  const installed = async (workspace, name, range) => {
+    for (const dir of unique([path.join(rootDir, workspace), rootDir])) {
+      const version = (await readJsonIfExists(path.join(dir, 'node_modules', name, 'package.json')))?.version;
+      if (version && (await ranges.accepts(name, range, version))) return version;
+    }
+    const matched = await ranges.matching(name, range);
+    const version = newest(matched) ?? matched.at(-1);
+    if (!version) throw new Error(`Cannot resolve ${name}@${range}, declared in ${workspace}/package.json`);
+    return version;
+  };
+  const facts = {};
+  for (const workspace of workspaces) {
+    const pkg = await readJsonIfExists(path.join(rootDir, workspace, 'package.json'));
+    if (!pkg) continue;
+    const declared = Object.entries({ ...pkg.dependencies, ...pkg.devDependencies }).filter(
+      ([name, range]) => !local.has(name) && !/^[a-z+]+:/i.test(range),
+    );
+    facts[workspace] = Object.fromEntries(
+      await mapLimit(declared, VIEW_CONCURRENCY, async ([name, range]) => [name, await installed(workspace, name, range)]),
+    );
+  }
+  return facts;
+}
+
+// The recorded table is kept, so a resumed bootstrap installs what the user approved. The check
+// runs only when there is no table, or the answers now need kit packages it does not cover (then
+// the recorded scaffold is reused and decisions that still match a conflict are kept). Then
+// choices and re-checks run until a conflict waits for the user or nothing is left to check.
+export async function ensureVersionCheck({ rootDir, targets, readFacts, groups = [], view = npmView, now = () => new Date().toISOString() }) {
+  const recorded = await readVersionCheck(rootDir);
+  const facts = recorded?.scaffold ?? (await readFacts());
+  const kitTargets = Object.fromEntries(
+    Object.entries(targets).map(([workspace, names]) => [workspace, names.filter((name) => !(name in (facts[workspace] ?? {})))]),
+  );
+  const covered = (recordedTargets = {}) =>
+    Object.entries(kitTargets).every(([workspace, names]) => names.every((name) => recordedTargets[workspace]?.includes(name)));
+
+  let state = recorded;
+  if (!recorded || !covered(recorded.targets)) {
+    const { resolved, peers, conflicts } = await checkProject({ facts, targets: kitTargets, view, groups });
+    const keys = new Map(conflicts.map((conflict) => [conflictKey(conflict), conflict]));
+    const decisions = Object.fromEntries(
+      Object.entries(recorded?.decisions ?? {}).filter(([key, optionId]) => keys.get(key)?.options.some((option) => option.id === optionId)),
+    );
+    state = { checkedAt: now(), scaffold: facts, targets: kitTargets, resolved, peers, conflicts, decisions, verified: resolved };
+    state = { ...state, decided: decideVersions(state) };
+  }
+  state = await settle(state, { view, groups });
+  if (JSON.stringify(state) !== JSON.stringify(recorded)) await writeVersionCheck(rootDir, state);
+  return state;
 }
