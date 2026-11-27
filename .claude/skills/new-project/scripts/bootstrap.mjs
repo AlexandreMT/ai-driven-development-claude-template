@@ -5,12 +5,42 @@ import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { pathToFileURL } from 'node:url';
 import { readProjectAnswers, validateAnswers, writeProjectAnswers } from '../../utils/project-answers.mjs';
+import {
+  conflictKey,
+  ensureVersionCheck,
+  planPackageSet,
+  planVersionGroups,
+  readVersionCheck,
+  recordDecisions,
+  undecidedConflicts,
+  versionTable,
+  writeVersionCheck,
+  VERSION_CHECK_PATH,
+} from '../../utils/version-check.mjs';
 
 const SHIPPED_LOCALES = ['pt-BR', 'en'];
 const STATE_PATH = '.claude/skills/.env/bootstrap-state.json';
 const DEFAULT_THEME = '.claude/skills/config-theme/assets/default-theme.json';
 
 const skills = (name) => `.claude/skills/${name}`;
+
+// Resolves and checks the versions of every package the kit installs (once; the recorded table is
+// reused), prints the versions kept below latest, and stays pending while a conflict is undecided.
+export async function checkVersionsStep(rootDir, answers) {
+  const state = await ensureVersionCheck({ rootDir, names: planPackageSet(answers), groups: planVersionGroups() });
+  const undecided = undecidedConflicts(state);
+  const table = versionTable(state);
+  if (table.length > 0) console.log(['Versions below their latest stable release:', ...table.map((row) => `  ${row}`)].join('\n'));
+  else if (undecided.length === 0) console.log(`All ${Object.keys(state.decided).length} packages at their latest stable release.`);
+  for (const conflict of undecided) {
+    console.log(
+      `Version conflict ${conflictKey(conflict)}: ${conflict.package} ${conflict.version} needs ${conflict.peer} "${conflict.peerRange}"; the latest ${conflict.peer} is ${conflict.peerLatest}.`,
+    );
+    for (const option of conflict.options) console.log(`  ${option.id}: ${option.label}`);
+  }
+  if (undecided.length > 0) console.log(`Decide each conflict from ${VERSION_CHECK_PATH}, then re-run with --version-decision <package>><peer>=<optionId>.`);
+  return { pending: undecided.length > 0 };
+}
 
 export function buildSteps(answers) {
   const needsReview = answers.locales.some((locale) => !SHIPPED_LOCALES.includes(locale));
@@ -20,6 +50,7 @@ export function buildSteps(answers) {
       : { id: 'config-theme', kind: 'script', commands: [['node', `${skills('config-theme')}/scripts/apply-theme.mjs`, '--theme', DEFAULT_THEME]] };
 
   return [
+    { id: 'check-versions', kind: 'decision', check: (rootDir) => checkVersionsStep(rootDir, answers) },
     { id: 'config-project', kind: 'script', commands: [['node', `${skills('config-project')}/scripts/project-init.mjs`, '--skip-global-nest']] },
     { id: 'config-shared-package', kind: 'script', commands: [['node', `${skills('config-shared-package')}/scripts/apply.mjs`]] },
     { id: 'config-prisma', kind: 'script', commands: [['node', `${skills('config-prisma')}/scripts/init-prisma-backend.js`, '--apply', '--install']] },
@@ -74,6 +105,19 @@ export function spawnCommand(argv, cwd) {
 export async function runBootstrap({ rootDir, steps, run = spawnCommand }) {
   const { completed } = await readBootstrapState(rootDir);
   for (const step of steps) {
+    // A decision step runs every time: it is cheap once decided, and redoes its work when its
+    // own state is gone.
+    if (step.kind === 'decision') {
+      let outcome;
+      try {
+        outcome = await step.check(rootDir);
+      } catch (error) {
+        return { status: 'failed', stepId: step.id, error };
+      }
+      if (outcome.pending) return { status: 'decision', stepId: step.id };
+      await markStepDone(rootDir, step.id);
+      continue;
+    }
     if (completed.includes(step.id)) continue;
     if (step.kind === 'agent') return { status: 'agent-step', stepId: step.id };
     try {
@@ -109,6 +153,24 @@ export function mergeAnswers(stored, values) {
   return merged;
 }
 
+// `<package>><peer>=<optionId>` entries; returns a message when one is not a known conflict or option.
+async function recordVersionDecisions(rootDir, entries) {
+  const decisions = {};
+  for (const entry of entries) {
+    const at = entry.lastIndexOf('=');
+    if (at <= 0) return `--version-decision "${entry}" must be <package>><peer>=<optionId>`;
+    decisions[entry.slice(0, at)] = entry.slice(at + 1);
+  }
+  const state = await readVersionCheck(rootDir);
+  if (!state) return `no version check recorded in ${VERSION_CHECK_PATH} yet; run the bootstrap without --version-decision first`;
+  try {
+    await writeVersionCheck(rootDir, recordDecisions(state, decisions));
+  } catch (error) {
+    return error.message;
+  }
+  return null;
+}
+
 async function main() {
   const rootDir = process.cwd();
   const { values } = parseArgs({
@@ -121,6 +183,7 @@ async function main() {
       theme: { type: 'string' },
       'theme-source': { type: 'string' },
       'mark-done': { type: 'string' },
+      'version-decision': { type: 'string', multiple: true },
     },
   });
 
@@ -134,8 +197,19 @@ async function main() {
   await writeProjectAnswers(rootDir, answers);
 
   if (values['mark-done']) await markStepDone(rootDir, values['mark-done']);
+  if (values['version-decision']) {
+    const invalid = await recordVersionDecisions(rootDir, values['version-decision']);
+    if (invalid) {
+      console.log(`INVALID ${invalid}`);
+      return 2;
+    }
+  }
 
   const result = await runBootstrap({ rootDir, steps: buildSteps(answers) });
+  if (result.status === 'decision') {
+    console.log(`DECISION ${result.stepId}`);
+    return 4;
+  }
   if (result.status === 'agent-step') {
     console.log(`AGENT_STEP ${result.stepId}`);
     return 3;
