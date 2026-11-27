@@ -40,6 +40,6 @@ model Milestone {
 }
 ```
 
-## Reference
+## Reference (example paths)
 
 - `apps/backend/prisma/models/project.model.prisma`

@@ -97,3 +97,33 @@ test('CLI fails with the missing-answer message and never guesses', async () => 
   assert.notEqual(res.status, 0);
   assert.match(res.stderr, /is not set in \.claude\/skills\/\.env\/skills\.config\.json; run \/new-project/);
 });
+
+test('an auth=none block is kept only when auth is none', async () => {
+  await writeFile(path.join(rootDir, '.claude/rules/both.md'), 'a\n<!-- if:auth=jwt -->\nJ\n<!-- endif -->\n<!-- if:auth=none -->\nN\n<!-- endif -->\nb\n');
+  await renderProjectFiles({ rootDir, answers: answers({ auth: 'none' }) });
+  assert.equal(await read('.claude/rules/both.md'), 'a\nN\nb\n');
+});
+
+test('with auth none no rule demands a token or @CurrentUser', async () => {
+  await renderProjectFiles({ rootDir, answers: answers({ auth: 'none' }) });
+  for (const f of await ruleFiles()) {
+    if (f.endsWith('controller-auth.md')) continue;
+    assert.doesNotMatch(await read(f), /CurrentUser|AuthUser|token|<!-- (if:|endif)/, f);
+  }
+  assert.match(await read('.claude/rules/domain/use-case-ownership-check.md'), /when the project adds users/);
+});
+
+test('with auth jwt the ownership rule says the CRUD scaffold has no ownership check', async () => {
+  await renderProjectFiles({ rootDir, answers: answers() });
+  const rule = await read('.claude/rules/domain/use-case-ownership-check.md');
+  assert.match(rule, /`@CurrentUser`/);
+  assert.match(rule, /CRUD scaffold[^.]*has no ownership check/);
+});
+
+test('rule references are labeled as example paths', async () => {
+  for (const f of await ruleFiles()) {
+    const text = await readFile(path.join(kitDir, f), 'utf8');
+    assert.doesNotMatch(text, /^## Reference$/m, f);
+    assert.doesNotMatch(text, /modules\/auth\/src\/app/, f);
+  }
+});

@@ -46,7 +46,7 @@ export class Project extends Entity<Project, ProjectProps> {
 }
 ```
 
-## Reference
+## Reference (example paths)
 
 - `modules/project/src/project/model/project.entity.ts`
 - `packages/shared/src/base/entity.ts`

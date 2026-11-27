@@ -7,7 +7,14 @@ paths:
 
 # Command Use Cases Verify Record Ownership
 
+<!-- if:auth=jwt -->
 All data is per user. Every use case that changes or removes an existing record takes `userId` in its input, loads the record, and checks `entity.userId === input.userId` **before** changing anything. Without this check, anyone who knows another user's record `id` can edit or delete that user's data. The `userId` comes from the token (`@CurrentUser`), never from the request body.
+
+The CRUD scaffold that `/module-aggregate` generates has no ownership check. Add `userId` to the entity and to the command inputs, and the check below, to every aggregate that holds user data.
+<!-- endif -->
+<!-- if:auth=none -->
+This project has no authentication yet, so records have no owner. Ownership checks apply when the project adds users: then every use case that changes or removes an existing record takes `userId` in its input, loads the record, and checks `entity.userId === input.userId` **before** changing anything. The `userId` comes from the authenticated user, never from the request body.
+<!-- endif -->
 
 ## Incorrect
 
@@ -45,7 +52,7 @@ if (project.userId !== input.userId) {
 }
 ```
 
-## Reference
+## Reference (example paths)
 
 - `modules/project/src/project/use-case/delete-project.use-case.ts`
 - `modules/task/src/task/use-case/delete-task.use-case.ts` (answers `NOT_FOUND` so it does not reveal the record exists)

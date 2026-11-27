@@ -38,7 +38,7 @@ export class ProjectController {
 }
 ```
 
-## Reference
+## Reference (example paths)
 
 - `apps/backend/src/shared/shared.module.ts`
 - `apps/backend/src/shared/decorators/` (`CurrentUser`, `Public`)

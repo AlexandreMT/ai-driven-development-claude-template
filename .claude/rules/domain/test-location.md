@@ -38,7 +38,7 @@ export class InMemoryProjectRepository implements ProjectRepository {
 }
 ```
 
-## Reference
+## Reference (example paths)
 
 - `modules/project/test/`
 - `modules/task/test/mock/`

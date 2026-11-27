@@ -16,8 +16,8 @@ The use case reads `.instance` without checking for failure and throws a loose s
 ```ts
 async execute(input: SaveProjectInput): Promise<Result<void>> {
   const existing = (await this.projectRepository.findById(input.id)).instance;
-  if (existing && existing.userId !== input.userId) {
-    throw new Error('Not allowed');
+  if (existing?.isArchived) {
+    throw new Error('Archived');
   }
   const project = Project.tryCreate({ ...input, isActive: true }).instance;
   return this.projectRepository.save(project);
@@ -29,13 +29,13 @@ async execute(input: SaveProjectInput): Promise<Result<void>> {
 Every `Result` is checked, and failures come out as `Result.fail` with an exported code.
 
 ```ts
-export const SaveProjectErrors = { UNAUTHORIZED: 'UNAUTHORIZED' } as const;
+export const SaveProjectErrors = { PROJECT_ARCHIVED: 'PROJECT_ARCHIVED' } as const;
 
 async execute(input: SaveProjectInput): Promise<Result<void>> {
   const existingResult = await this.projectRepository.findById(input.id);
   if (existingResult.isFailure) return Result.fail(existingResult.errors!);
   const existing = existingResult.instance;
-  if (existing && existing.userId !== input.userId) return Result.fail(SaveProjectErrors.UNAUTHORIZED);
+  if (existing?.isArchived) return Result.fail(SaveProjectErrors.PROJECT_ARCHIVED);
 
   const projectResult = Project.tryCreate({ ...input, isActive: true });
   if (projectResult.isFailure) return Result.fail(projectResult.errors!);
@@ -43,7 +43,7 @@ async execute(input: SaveProjectInput): Promise<Result<void>> {
 }
 ```
 
-## Reference
+## Reference (example paths)
 
 - `modules/project/src/project/use-case/save-project.use-case.ts`
-- `modules/auth/src/app/use-case/create-user.use-case.ts` (`Result.tryAsync` style)
+- `modules/task/src/task/use-case/create-task.use-case.ts` (`Result.tryAsync` style)

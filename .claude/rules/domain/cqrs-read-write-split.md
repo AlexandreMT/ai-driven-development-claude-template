@@ -18,7 +18,7 @@ The repository gets a method that returns a paginated DTO.
 export interface ProjectRepository {
   save(project: Project): Promise<Result<void>>;
   findById(id: string): Promise<Result<Project | null>>;
-  listByUser(userId: string, page: number): Promise<Result<ProjectDTO[]>>;
+  list(page: number): Promise<Result<ProjectDTO[]>>;
 }
 ```
 
@@ -33,13 +33,13 @@ export interface ProjectRepository {
   findById(id: string): Promise<Result<Project | null>>;
 }
 
-// provider/find-projects-by-user-id.query.ts
-export interface FindProjectsByUserIdQuery {
-  execute(userId: string, page: number, pageSize: number): Promise<Result<PaginatedResult<ProjectDTO>>>;
+// provider/find-projects.query.ts
+export interface FindProjectsQuery {
+  execute(page: number, pageSize: number): Promise<Result<PaginatedResult<ProjectDTO>>>;
 }
 ```
 
-## Reference
+## Reference (example paths)
 
 - `modules/project/src/project/provider/`
 - `modules/task/src/task/provider/find-tasks-by-project-id.query.ts`

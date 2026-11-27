@@ -38,6 +38,6 @@ if (deleted.isFailure) return Result.fail(deleted.errors!);
 return this.projectRepository.save(deleted.instance);
 ```
 
-## Reference
+## Reference (example paths)
 
 - `modules/project/src/project/use-case/delete-project.use-case.ts`

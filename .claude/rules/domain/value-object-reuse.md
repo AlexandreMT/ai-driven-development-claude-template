@@ -41,7 +41,7 @@ export class ProjectName extends Text {
 }
 ```
 
-## Reference
+## Reference (example paths)
 
 - `modules/project/src/project/model/project-name.vo.ts`
 - `packages/shared/src/vo/text.vo.ts`

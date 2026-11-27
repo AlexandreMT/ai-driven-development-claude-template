@@ -38,7 +38,7 @@ public static tryCreate(value: number, config?: ValueObjectConfig): Result<Remin
 }
 ```
 
-## Reference
+## Reference (example paths)
 
 - `modules/project/src/project/model/reminder-day.vo.ts`
 - `packages/shared/src/base/vo.ts`

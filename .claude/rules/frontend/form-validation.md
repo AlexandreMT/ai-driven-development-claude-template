@@ -43,7 +43,7 @@ export type ProjectFormData = v.infer<typeof projectSchema>;
 const form = useForm<ProjectFormData>({ resolver: v.resolver(projectSchema) });
 ```
 
-## Reference
+## Reference (example paths)
 
 - `apps/frontend/src/modules/project/data/project.schema.ts`
 - `apps/frontend/src/shared/components/form/validator/`

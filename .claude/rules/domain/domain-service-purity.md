@@ -38,7 +38,7 @@ export class TaskFilterPolicy {
 }
 ```
 
-## Reference
+## Reference (example paths)
 
 - `modules/task/src/task/model/task-filter-policy.service.ts`
 - `modules/task/src/progress/model/weekly-progress-accumulator.service.ts`

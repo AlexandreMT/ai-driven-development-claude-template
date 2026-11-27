@@ -13,6 +13,7 @@ A controller turns HTTP into use case input and `Result` into an HTTP response. 
 
 The controller checks the duplicate itself, calls Prisma directly, and answers 500 for any failure.
 
+<!-- if:auth=jwt -->
 ```ts
 @Post()
 async create(@Body() body: SaveProjectBody, @CurrentUser() user: AuthUser) {
@@ -23,11 +24,25 @@ async create(@Body() body: SaveProjectBody, @CurrentUser() user: AuthUser) {
   return { success: true };
 }
 ```
+<!-- endif -->
+<!-- if:auth=none -->
+```ts
+@Post()
+async create(@Body() body: SaveProjectBody) {
+  const dup = await this.prisma.client.project.findFirst({ where: { name: body.name } });
+  if (dup) throw new Error('duplicate');
+  const result = await new SaveProject(this.projectPrisma).execute({ id: randomUUID(), ...body });
+  if (result.isFailure) throw new InternalServerErrorException();
+  return { success: true };
+}
+```
+<!-- endif -->
 
 ## Correct
 
 The rule lives in the use case. The controller only translates the code to a status.
 
+<!-- if:auth=jwt -->
 ```ts
 @Post()
 @HttpCode(HttpStatus.CREATED)
@@ -43,7 +58,25 @@ async create(@Body() body: SaveProjectBody, @CurrentUser() user: AuthUser) {
   return { success: true };
 }
 ```
+<!-- endif -->
+<!-- if:auth=none -->
+```ts
+@Post()
+@HttpCode(HttpStatus.CREATED)
+async create(@Body() body: SaveProjectBody) {
+  const result = await new SaveProject(this.projectPrisma).execute({ id: randomUUID(), ...body });
+  if (result.isFailure) {
+    const errors = result.errors ?? [];
+    if (errors.includes(SaveProjectErrors.PROJECT_NAME_ALREADY_EXISTS)) {
+      throw new BadRequestException(SaveProjectErrors.PROJECT_NAME_ALREADY_EXISTS);
+    }
+    throw new BadRequestException(errors);
+  }
+  return { success: true };
+}
+```
+<!-- endif -->
 
-## Reference
+## Reference (example paths)
 
 - `apps/backend/src/modules/project/project.controller.ts`

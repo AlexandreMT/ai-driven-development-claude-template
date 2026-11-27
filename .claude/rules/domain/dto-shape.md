@@ -40,7 +40,7 @@ export type ProjectDTO = {
 };
 ```
 
-## Reference
+## Reference (example paths)
 
 - `modules/project/src/project/dto/project.dto.ts`
 - `modules/task/src/task/dto/task.dto.ts`
