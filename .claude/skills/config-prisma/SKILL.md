@@ -48,7 +48,7 @@ The generated `PrismaService` implements `TransactionManager` and exposes `runIn
 - Never creates or changes module-specific `prisma/seed/tasks/*`.
 - A temporary `prisma/models/bootstrap.model.prisma` only while no domain `*.model.prisma` exists.
 - Module Prisma files named `<module-name>.model.prisma`.
-- `apps/backend/docker-compose.yml` aligned with `DATABASE_URL` from `apps/backend/.env` (fallback: `.env.example`); the container is named `<slug>-postgres` (slug = the `namespace` answer without the leading `@`).
+- `apps/backend/docker-compose.yml` aligned with `DATABASE_URL` from `apps/backend/.env` (fallback: `.env.example`); the compose project is named `<slug>` and the container `<slug>-postgres` (slug = the `namespace` answer without the leading `@`), so projects never share a compose project or volume.
 - Requires the `/new-project` answers: the script reads `namespace` from `.claude/skills/.env/skills.config.json` before changing anything and fails with `namespace is not set ...; run /new-project` when it is missing.
 - `apps/backend/src/db/db.module.ts` and `apps/backend/src/db/prisma.service.ts`, where `PrismaService`:
   - implements `TransactionManager<PrismaTransactionContext>`

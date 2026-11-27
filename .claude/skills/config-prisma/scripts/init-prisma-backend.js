@@ -559,11 +559,12 @@ model PrismaBootstrap {
 `;
 }
 
-function renderDockerCompose(dbConfig, containerName) {
-  return `services:
+function renderDockerCompose(dbConfig, projectName) {
+  return `name: ${projectName}
+services:
   postgres:
     image: postgres:16-alpine
-    container_name: ${containerName}
+    container_name: ${projectName}-postgres
     restart: unless-stopped
     environment:
       POSTGRES_USER: ${dbConfig.user}
@@ -728,7 +729,7 @@ async function main() {
 
   const rootDir = detectProjectRoot(process.cwd());
   const namespace = await readNamespace(rootDir);
-  const containerName = `${namespace.replace(/^@/, '')}-postgres`;
+  const projectName = namespace.replace(/^@/, '');
   const backendDir = path.join(rootDir, 'apps', 'backend');
   const logger = await createSkillRunLogger({
     rootDir,
@@ -771,7 +772,7 @@ async function main() {
 
     await writeFileIfChanged(path.join(backendDir, 'prisma.config.ts'), renderPrismaConfig(), ctx);
     await writeFileIfChanged(path.join(prismaDir, 'schema.prisma'), renderSchemaPrisma(), ctx);
-    await writeFileIfChanged(path.join(backendDir, 'docker-compose.yml'), renderDockerCompose(dbConfig, containerName), ctx);
+    await writeFileIfChanged(path.join(backendDir, 'docker-compose.yml'), renderDockerCompose(dbConfig, projectName), ctx);
     await writeFileIfChanged(path.join(dbDir, 'prisma.service.ts'), renderPrismaService(sharedPackageName), ctx);
     await writeFileIfChanged(path.join(dbDir, 'db.module.ts'), renderDbModule(), ctx);
 
