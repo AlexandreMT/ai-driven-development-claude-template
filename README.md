@@ -17,12 +17,16 @@ The kit pins no versions: every framework, library and image is the latest stabl
 
 ## Start a project
 
-1. Copy the kit, without its `.git` folder, into a folder that holds no project yet:
+1. Export the kit's committed files into a folder that holds no project yet:
 
    ```bash
-   mkdir ~/Dev/my-project
-   rsync -a --exclude .git ~/Dev/project-starter/ ~/Dev/my-project/
+   mkdir -p ~/Dev/my-project
+   git -C ~/Dev/project-starter archive HEAD | tar -x -C ~/Dev/my-project
    ```
+
+   `git archive` copies only what the kit's git tracks, the same file set the smoke test uses. It leaves out `.git` and everything ignored: `node_modules`, `.log/`, `skills.config.local.json`, `bootstrap-state.json` and other local scratch. Do not copy the kit folder itself (`cp -R`, `rsync`): its ignored files would come along, and a stale `bootstrap-state.json` makes `/new-project` skip steps. Commit kit changes before exporting, since uncommitted ones are not included.
+
+   The folder does not need to be empty. `tar -x` overwrites files with the same path (`CLAUDE.md`, `README.md`, `.gitignore`, anything under `.claude/`) and leaves everything else alone, so a `docs/` folder or a `.mcp.json` stays as it is. If the folder already has a `.claude/` (settings, rules, skills), move it aside before exporting (`mv .claude .claude.before`), then copy back what you still need, such as `settings.local.json`. A `.mcp.json` that holds a token should stay out of git: add it to `.gitignore` before the first commit.
 
 2. Open Claude Code in that folder and run `/new-project`.
 3. Answer the questions (project name, UI languages, auth, theme). The answers are stored in `.claude/skills/.env/skills.config.json`, then the setup steps run one by one. An interrupted run resumes where it stopped when you run `/new-project` again.
