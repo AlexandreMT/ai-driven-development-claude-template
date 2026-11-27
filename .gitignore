@@ -4,7 +4,9 @@ node_modules/
 dist/
 coverage/
 .env
+!.claude/skills/.env/
 .env*.local
 .DS_Store
 .log/
 .claude/skills/.env/skills.config.local.json
+.claude/skills/.env/bootstrap-state.json

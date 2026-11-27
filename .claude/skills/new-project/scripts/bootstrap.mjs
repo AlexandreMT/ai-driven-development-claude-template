@@ -45,9 +45,9 @@ export function buildSteps(answers) {
 export async function readBootstrapState(rootDir) {
   try {
     const parsed = JSON.parse(await fs.readFile(path.join(rootDir, STATE_PATH), 'utf8'));
-    return { completed: Array.isArray(parsed.completed) ? parsed.completed : [] };
+    return { completed: Array.isArray(parsed?.completed) ? parsed.completed : [] };
   } catch (error) {
-    if (error.code === 'ENOENT') return { completed: [] };
+    if (error.code === 'ENOENT' || error instanceof SyntaxError) return { completed: [] };
     throw error;
   }
 }
@@ -57,7 +57,9 @@ export async function markStepDone(rootDir, stepId) {
   if (!state.completed.includes(stepId)) state.completed.push(stepId);
   const file = path.join(rootDir, STATE_PATH);
   await fs.mkdir(path.dirname(file), { recursive: true });
-  await fs.writeFile(file, `${JSON.stringify(state, null, 2)}\n`);
+  const temp = `${file}.${process.pid}.tmp`;
+  await fs.writeFile(temp, `${JSON.stringify(state, null, 2)}\n`);
+  await fs.rename(temp, file);
 }
 
 export function spawnCommand(argv, cwd) {
@@ -86,10 +88,16 @@ export async function runBootstrap({ rootDir, steps, run = spawnCommand }) {
   return { status: 'done' };
 }
 
-function mergeAnswers(stored, values) {
+export function mergeAnswers(stored, values) {
   const merged = { ...stored };
   if (values.name !== undefined) merged.displayName = values.name;
-  if (values.slug !== undefined) merged.slug = values.slug;
+  if (values.slug !== undefined) {
+    merged.slug = values.slug;
+    delete merged.namespace;
+  } else if (values.name !== undefined) {
+    delete merged.slug;
+    delete merged.namespace;
+  }
   if (values.locales !== undefined) merged.locales = values.locales.split(',').map((l) => l.trim()).filter(Boolean);
   if (values['default-locale'] !== undefined) merged.defaultLocale = values['default-locale'];
   if (values.auth !== undefined) merged.auth = values.auth;
@@ -145,8 +153,8 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   main().then(
     (code) => process.exit(code),
     (error) => {
-      console.log(`INVALID ${error.message}`);
-      process.exit(2);
+      console.log(`ERROR ${error.message}`);
+      process.exit(1);
     },
   );
 }

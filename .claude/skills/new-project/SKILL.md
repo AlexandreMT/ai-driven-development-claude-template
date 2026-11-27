@@ -34,7 +34,8 @@ The flags are merged over the stored answers and saved before any step runs. The
 |---|---|---|
 | 0 | `DONE` | Go to step 4. |
 | 1 | `FAILED <stepId>: <message>` | Show the failing step and the message, then stop. Fixing the cause and re-running `/new-project` resumes at that step. |
-| 2 | `MISSING <fields>` or `INVALID <message>` | Ask only the missing or invalid fields, then re-run. |
+| 2 | `MISSING <fields>` or `INVALID <message>` | Ask only the missing or invalid answers, then re-run. |
+| 1 | `ERROR <message>` | Internal failure unrelated to the answers (for example an unreadable file). Show the message and stop; do not ask the user about answers. |
 | 3 | `AGENT_STEP <stepId>` | Do the step (step 3), then re-run. |
 
 ### 3. Agent steps

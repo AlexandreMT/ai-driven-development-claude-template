@@ -1,0 +1,7 @@
+{
+  "defaults": {
+    "sharedModulePath": "packages/shared",
+    "frontendAppPath": "apps/frontend",
+    "backendAppPath": "apps/backend"
+  }
+}

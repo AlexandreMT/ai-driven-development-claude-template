@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { cp, mkdtemp, rm } from 'node:fs/promises';
+import { cp, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { buildSteps, markStepDone, readBootstrapState, runBootstrap } from '../scripts/bootstrap.mjs';
+import { buildSteps, markStepDone, mergeAnswers, readBootstrapState, runBootstrap } from '../scripts/bootstrap.mjs';
 
 const skillsDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 let rootDir;
@@ -84,7 +84,6 @@ test('runBootstrap stops at an unfinished agent step; --mark-done lets it contin
 });
 
 test('git-init is skipped when .git already exists', async () => {
-  const { mkdir } = await import('node:fs/promises');
   await mkdir(path.join(rootDir, '.git'));
   const calls = [];
   const step = buildSteps(answers()).find((s) => s.id === 'git-init');
@@ -93,11 +92,48 @@ test('git-init is skipped when .git already exists', async () => {
   assert.deepEqual((await readBootstrapState(rootDir)).completed, ['git-init']);
 });
 
-test('CLI exits 2 listing only the missing answers', async () => {
+async function kitCopy() {
   await cp(path.join(skillsDir, 'utils'), path.join(rootDir, '.claude/skills/utils'), { recursive: true });
-  await cp(path.join(skillsDir, '.env'), path.join(rootDir, '.claude/skills/.env'), { recursive: true });
   await cp(path.join(skillsDir, 'new-project'), path.join(rootDir, '.claude/skills/new-project'), { recursive: true });
-  const result = spawnSync('node', ['.claude/skills/new-project/scripts/bootstrap.mjs', '--name', 'Litera Clubs', '--auth', 'jwt'], { cwd: rootDir, encoding: 'utf8' });
+  await mkdir(path.join(rootDir, '.claude/skills/.env'), { recursive: true });
+  await writeFile(
+    path.join(rootDir, '.claude/skills/.env/skills.config.json'),
+    JSON.stringify({ defaults: { sharedModulePath: 'packages/shared', frontendAppPath: 'apps/frontend', backendAppPath: 'apps/backend' } }),
+  );
+}
+const cli = (...args) => spawnSync('node', ['.claude/skills/new-project/scripts/bootstrap.mjs', ...args], { cwd: rootDir, encoding: 'utf8' });
+const lastLine = (result) => result.stdout.trim().split('\n').at(-1);
+
+test('CLI exits 2 listing only the missing answers', async () => {
+  await kitCopy();
+  const result = cli('--name', 'Litera Clubs', '--auth', 'jwt');
   assert.equal(result.status, 2);
-  assert.equal(result.stdout.trim().split('\n').at(-1), 'MISSING locales,defaultLocale,theme');
+  assert.equal(lastLine(result), 'MISSING locales,defaultLocale,theme');
+});
+
+test('mergeAnswers re-derives slug and namespace when the name or slug flag changes', () => {
+  const stored = answers();
+  const byName = mergeAnswers(stored, { name: 'Other Thing' });
+  assert.equal(byName.slug, undefined);
+  assert.equal(byName.namespace, undefined);
+  const bySlug = mergeAnswers(stored, { slug: 'fresh' });
+  assert.equal(bySlug.slug, 'fresh');
+  assert.equal(bySlug.namespace, undefined);
+  assert.equal(mergeAnswers(stored, {}).namespace, '@literaclubs');
+});
+
+test('a corrupt state file is treated as empty', async () => {
+  await mkdir(path.join(rootDir, '.claude/skills/.env'), { recursive: true });
+  for (const content of ['{"completed": ["a"', 'null']) {
+    await writeFile(path.join(rootDir, '.claude/skills/.env/bootstrap-state.json'), content);
+    assert.deepEqual((await readBootstrapState(rootDir)).completed, []);
+  }
+});
+
+test('CLI reports an internal failure as ERROR with exit 1', async () => {
+  await kitCopy();
+  await writeFile(path.join(rootDir, '.claude/skills/.env/skills.config.json'), '{ not json');
+  const result = cli('--name', 'X');
+  assert.equal(result.status, 1);
+  assert.match(lastLine(result), /^ERROR /);
 });
