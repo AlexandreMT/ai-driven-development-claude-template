@@ -13,8 +13,8 @@ npm run dev
 
 ## Layout
 
-- `apps/frontend`: Next.js (App Router, Tailwind v4, next-intl)
-- `apps/backend`: NestJS 11 and Prisma 7
+- `apps/frontend`: Next.js (App Router, Tailwind CSS, next-intl)
+- `apps/backend`: NestJS and Prisma
 - `packages/shared`: shared kernel
 - `modules/*`: domain modules
 

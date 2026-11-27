@@ -2,15 +2,17 @@
 
 A starter kit of Claude Code skills and rules. Its `/new-project` skill turns an empty folder into a TurboRepo monorepo:
 
-- `apps/frontend`: Next.js (App Router, Tailwind v4, next-intl, one theme mode)
-- `apps/backend`: NestJS 11 with Prisma 7 and Postgres (Docker Compose), JWT auth optional
+- `apps/frontend`: Next.js (App Router, Tailwind CSS, next-intl, one theme mode)
+- `apps/backend`: NestJS with Prisma and Postgres (Docker Compose), JWT auth optional
 - `packages/shared`: shared kernel (`Result`, `Entity`, value objects, repository contracts)
 - `.claude/rules` and `.claude/skills`: the conventions and the skills that keep extending the project (`config-new-module`, `module-aggregate`, `create-rule`, ...)
 
+The kit pins no versions: every framework, library and image is the latest stable release at generation time, and the generated project records what was resolved (`package.json` ranges, the Postgres image tag in `apps/backend/docker-compose.yml`). Where the latest releases do not work together, the bootstrap keeps a package inside the peer range of the one that drives it (for example TypeScript inside the range ts-jest supports) and prints a note.
+
 ## Prerequisites
 
-- Node.js 22.18 or newer, and npm
-- Docker (Postgres runs in a container)
+- The current Node.js LTS (22.18 or newer), and npm
+- Docker, running (Postgres runs in a container, and the bootstrap reads the newest Postgres image)
 - Network access (the bootstrap runs create-turbo, create-next-app, the Nest CLI and npm installs)
 
 ## Start a project

@@ -4,7 +4,7 @@ Reference card for this repository. The working conventions live in `.claude/rul
 
 ## Stack
 
-TurboRepo monorepo: Next.js (App Router, `src/`) with Tailwind v4 and next-intl (no locale routing), NestJS 11, Prisma 7 + Postgres 16 (Docker Compose), Jest.
+TurboRepo monorepo: Next.js (App Router, `src/`) with Tailwind CSS and next-intl (no locale routing), NestJS, Prisma + Postgres (Docker Compose), Jest. Versions are the latest stable releases at generation time; `package.json` files and `apps/backend/docker-compose.yml` record them.
 
 ## Paths
 
