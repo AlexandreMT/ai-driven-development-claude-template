@@ -25,7 +25,7 @@ The script fails with `namespace is not set in .claude/skills/.env/skills.config
 2. Copies every asset file into `packages/shared`, file by file, never overwriting a file that already exists. Re-runs keep project changes.
 3. Always sets `package.json` `name` to `<namespace>/shared`.
 4. Adds `"<namespace>/shared": "*"` to `dependencies` in `apps/backend/package.json` and `apps/frontend/package.json`.
-5. Installs the kernel's dev dependencies that `packages/shared/package.json` does not declare yet (`DEV_DEPENDENCIES` in `scripts/apply.mjs`) at their latest stable version, so npm records the versions current at generation time; `typescript` and `jest` stay inside the peer ranges of the latest `ts-jest`, and the script prints a note when that skips a newer release. With nothing missing it runs `npm install`. Then it runs `npm run build --workspace <namespace>/shared`.
+5. Installs the kernel's dev dependencies that `packages/shared/package.json` does not declare yet (`DEV_DEPENDENCIES` in `scripts/apply.mjs`) at their latest stable version, so npm records the versions current at generation time; `typescript` and `jest` stay inside the peer ranges of the latest `ts-jest`, and the script prints a note when that skips a newer release. It runs `npm install` first, so npm knows the new workspace before installing into it. Then it runs `npm run build --workspace <namespace>/shared`.
 
 ## What the Kernel Contains
 

@@ -72,6 +72,7 @@ test('wires the kernel into both apps and builds it', async () => {
   assert.equal(backend.dependencies.nest, '1');
   assert.equal(frontend.dependencies['@acme/shared'], '*');
   assert.deepEqual(calls, [
+    'npm install',
     'npm install --save-dev --workspace @acme/shared @types/bcrypt@1.0.0 @types/jest@1.0.0 @types/node@1.0.0 jest@1.0.0 ts-jest@1.0.0 typescript@1.0.0',
     'npm run build --workspace @acme/shared',
   ]);

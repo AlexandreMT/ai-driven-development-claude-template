@@ -105,13 +105,13 @@ export async function applySharedPackage({ rootDir, namespace, run, resolveSpecs
   await addSharedDependency({ rootDir, appPath: defaults.backendAppPath, packageName });
   await addSharedDependency({ rootDir, appPath: defaults.frontendAppPath, packageName });
 
+  // The first install links the new workspace; npm cannot target it with --workspace before that.
+  await run(['npm', 'install']);
   const missing = await missingDevDependencies(rootDir, defaults.sharedModulePath);
   if (missing.length > 0) {
     const { specs, notes } = await resolveSpecs(missing, { peersOf: TEST_RUNNER });
     for (const note of notes) log(`[config-shared-package] ${note}`);
     await run(['npm', 'install', '--save-dev', '--workspace', packageName, ...specs]);
-  } else {
-    await run(['npm', 'install']);
   }
   await run(['npm', 'run', 'build', '--workspace', packageName]);
   return result;
