@@ -79,6 +79,12 @@ test('the root layout template wires next-intl and the theme class', async () =>
   assert.match(layout, /t\('metadata\.title'\)/);
 });
 
+test('the root layout allows blocking routes, since the locale cookie is read on every request', async () => {
+  // Cache Components (create-next-app default) otherwise fails the build on cookies() outside <Suspense>.
+  const layout = await read(join(assetsDir, 'app/layout.template.tsx'));
+  assert.match(layout, /^export const instant = false;$/m);
+});
+
 test('the locale switcher hides itself with a single locale', async () => {
   const switcher = await read(join(assetsDir, 'shared/components/ui/locale-switcher.component.tsx'));
   assert.match(switcher, /if \(LOCALES\.length < 2\) return null;/);
