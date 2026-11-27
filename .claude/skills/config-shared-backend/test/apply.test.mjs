@@ -103,3 +103,11 @@ test('without a decided table the install fails instead of guessing', async () =
     await rm(rootDir, { recursive: true, force: true });
   }
 });
+
+test('jwt assets read JWT_SECRET with no default secret', async () => {
+  for (const name of ['auth/jwt.strategy.ts', 'shared.module.jwt.ts']) {
+    const source = await readAsset(name);
+    assert.match(source, /configService\.getOrThrow<string>\('JWT_SECRET'\)/, name);
+    assert.doesNotMatch(source, /'JWT_SECRET',/, name);
+  }
+});
