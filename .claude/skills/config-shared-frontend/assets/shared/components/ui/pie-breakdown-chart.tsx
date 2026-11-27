@@ -21,24 +21,14 @@ type PieBreakdownChartProps = {
   showPercentageInTooltip?: boolean;
 };
 
-const DEFAULT_COLORS = [
-  '#4ADE80',
-  '#22C55E',
-  '#16A34A',
-  '#86EFAC',
-  '#FB7185',
-  '#F97316',
-  '#FACC15',
-  '#38BDF8',
-  '#A78BFA',
-  '#F472B6',
-];
+// Slices without their own color cycle through the theme's chart tokens.
+const DEFAULT_COLORS = ['var(--chart-1)', 'var(--chart-2)', 'var(--chart-3)', 'var(--chart-4)', 'var(--chart-5)'];
 
 function ChartEmptyState() {
   const t = useTranslations();
 
   return (
-    <div className="flex h-full items-center justify-center rounded-xl border border-dashed border-white/10 bg-white/[0.03] text-sm text-zinc-500">
+    <div className="flex h-full items-center justify-center rounded-xl border border-dashed border-border bg-muted/40 text-sm text-muted-foreground">
       {t('components.chart.empty')}
     </div>
   );
@@ -83,11 +73,12 @@ export function PieBreakdownChart({
         <PieChart>
           <Tooltip
             contentStyle={{
-              border: '1px solid rgba(255,255,255,0.08)',
+              border: '1px solid var(--border)',
               borderRadius: '16px',
-              backgroundColor: 'rgba(24,24,27,0.96)',
-              boxShadow: '0 20px 60px rgba(0, 0, 0, 0.35)',
+              backgroundColor: 'var(--popover)',
+              color: 'var(--popover-foreground)',
             }}
+            wrapperClassName="shadow-xl"
             formatter={(value, name, item) => {
               const numericValue = typeof value === 'number' ? value : typeof value === 'string' ? Number(value) : 0;
 
@@ -108,7 +99,7 @@ export function PieBreakdownChart({
               verticalAlign="bottom"
               align="center"
               iconType="circle"
-              wrapperStyle={{ fontSize: '12px', color: 'rgba(244,244,245,0.72)' }}
+              wrapperStyle={{ fontSize: '12px', color: 'var(--muted-foreground)' }}
             />
           ) : null}
           <Pie
@@ -119,7 +110,7 @@ export function PieBreakdownChart({
             outerRadius={108}
             paddingAngle={2}
             cornerRadius={8}
-            stroke="rgba(24,24,27,0.65)"
+            stroke="var(--card)"
             strokeWidth={1}
           >
             {data.map((item, index) => (

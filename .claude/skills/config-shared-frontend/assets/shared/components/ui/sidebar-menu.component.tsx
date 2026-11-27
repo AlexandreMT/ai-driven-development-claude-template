@@ -39,10 +39,10 @@ export type SidebarMenuProps = {
 };
 
 const ITEM_BASE_CLASS =
-  'group relative box-border flex h-11 w-full max-w-full items-center gap-3 rounded-xl px-3 text-[15px] text-zinc-300 transition-all duration-200 hover:bg-white/6 hover:text-zinc-100';
+  'group relative box-border flex h-11 w-full max-w-full items-center gap-3 rounded-xl px-3 text-[15px] text-sidebar-foreground/80 transition-all duration-200 hover:bg-sidebar-accent/60 hover:text-sidebar-accent-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring';
 const COLLAPSED_CLASS = 'justify-center px-2';
 const ACTIVE_CLASS =
-  'border border-white/10 bg-linear-to-r from-white/10 via-white/6 to-zinc-800/70 text-zinc-50 shadow-[inset_0_1px_0_rgba(255,255,255,0.04)]';
+  'border border-sidebar-border bg-linear-to-r from-sidebar-accent via-sidebar-accent/70 to-sidebar-accent/40 text-sidebar-accent-foreground inset-shadow-2xs inset-shadow-sidebar-foreground/4';
 const MENU_HEADER_HEIGHT_CLASS = 'h-16';
 
 function joinClassNames(values: Array<string | false | null | undefined>) {
@@ -117,7 +117,7 @@ function MenuSections({
       {sections.map((section) => (
         <div key={section.id}>
           {section.labelKey && !isCollapsed ? (
-            <p className="px-3 pb-2 text-[11px] font-semibold uppercase tracking-[0.08em] text-zinc-500">
+            <p className="px-3 pb-2 text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">
               {t(section.labelKey)}
             </p>
           ) : null}
@@ -160,7 +160,7 @@ export function SidebarMenu({ mainItem, sections, collapsed, homeHref = '/' }: S
           aria-label={t('components.sidebarMenu.goHome')}
           className={joinClassNames([
             MENU_HEADER_HEIGHT_CLASS,
-            'mb-3 flex shrink-0 items-center border-b border-white/8',
+            'mb-3 flex shrink-0 items-center border-b border-sidebar-border',
             isCollapsed ? 'justify-center px-0' : 'px-2',
           ])}
         >
@@ -172,7 +172,7 @@ export function SidebarMenu({ mainItem, sections, collapsed, homeHref = '/' }: S
             <div className="space-y-1">
               <SidebarItemLink item={mainItem} active={isItemActive(pathname, mainItem)} collapsed={isCollapsed} />
             </div>
-            <div className="my-4 h-px bg-white/8" />
+            <div className="my-4 h-px bg-sidebar-border" />
           </>
         ) : null}
 

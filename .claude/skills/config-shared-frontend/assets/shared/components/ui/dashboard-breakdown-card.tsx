@@ -43,14 +43,14 @@ export function DashboardBreakdownCard({
   const refreshLabel = t('components.dashboardCard.refresh', { title });
 
   return (
-    <Card className="relative overflow-hidden border-white/10 bg-linear-to-br from-zinc-900 via-zinc-900/95 to-zinc-800/45 shadow-[inset_0_1px_0_rgba(255,255,255,0.07)]">
+    <Card className="relative overflow-hidden border-border bg-linear-to-br from-card via-card/95 to-muted/45 inset-shadow-2xs inset-shadow-foreground/7">
       <div className={cn('pointer-events-none absolute inset-0 opacity-90', accentClassName)} />
 
-      <CardHeader className="relative gap-4 border-b border-white/8 pb-5">
+      <CardHeader className="relative gap-4 border-b border-border pb-5">
         <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
           <div className="space-y-2">
-            <CardTitle className="text-lg font-semibold text-zinc-50">{title}</CardTitle>
-            <p className="max-w-xl text-sm text-zinc-400">{subtitle}</p>
+            <CardTitle className="text-lg font-semibold text-foreground">{title}</CardTitle>
+            <p className="max-w-xl text-sm text-muted-foreground">{subtitle}</p>
           </div>
 
           <Button
@@ -61,7 +61,7 @@ export function DashboardBreakdownCard({
             disabled={isLoading}
             aria-label={refreshLabel}
             title={refreshLabel}
-            className="border-white/10 bg-white/5 text-zinc-100 hover:bg-white/10"
+            className="border-border bg-muted/40 text-foreground hover:bg-muted"
           >
             <RefreshCcw className="size-4" />
           </Button>
@@ -70,7 +70,7 @@ export function DashboardBreakdownCard({
 
       <CardContent className="relative space-y-5 pt-6">
         {error ? (
-          <div className="rounded-2xl border border-rose-500/20 bg-rose-500/10 px-4 py-3 text-sm text-rose-200">
+          <div className="rounded-2xl border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-destructive">
             {error}
           </div>
         ) : null}
@@ -87,7 +87,7 @@ export function DashboardBreakdownCard({
               showLegend={false}
               valueFormatter={formatValue}
               emptyState={
-                <div className="flex h-full items-center justify-center rounded-2xl border border-dashed border-white/10 bg-white/[0.03] px-6 text-sm text-zinc-500">
+                <div className="flex h-full items-center justify-center rounded-2xl border border-dashed border-border bg-muted/40 px-6 text-sm text-muted-foreground">
                   {isLoading ? t('components.dashboardCard.loading', { title }) : emptyMessage}
                 </div>
               }
@@ -98,7 +98,7 @@ export function DashboardBreakdownCard({
                 {items.slice(0, 6).map((item) => (
                   <div
                     key={item.label}
-                    className="flex items-center justify-between gap-4 rounded-2xl border border-white/6 bg-white/[0.03] px-4 py-3"
+                    className="flex items-center justify-between gap-4 rounded-2xl border border-border bg-muted/40 px-4 py-3"
                   >
                     <div className="flex min-w-0 items-center gap-3">
                       <span
@@ -106,10 +106,10 @@ export function DashboardBreakdownCard({
                         style={{ backgroundColor: item.color }}
                         aria-hidden="true"
                       />
-                      <p className="truncate text-sm font-medium text-zinc-100">{item.label}</p>
+                      <p className="truncate text-sm font-medium text-foreground">{item.label}</p>
                     </div>
 
-                    <p className="shrink-0 text-sm font-semibold text-zinc-200">{item.amountLabel}</p>
+                    <p className="shrink-0 text-sm font-semibold text-foreground/90">{item.amountLabel}</p>
                   </div>
                 ))}
               </div>

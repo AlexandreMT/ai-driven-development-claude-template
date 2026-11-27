@@ -1,0 +1,57 @@
+---
+name: config-theme
+description: Use when writing the frontend theme (colors, fonts, radius, dark or light mode) from the kit default or from a style source (a project folder of HTML/CSS, a Figma file, a URL, an image), or when re-deriving the theme of a project already in use.
+---
+
+# Config Theme
+
+## Overview
+
+The target is fixed, the source is not. Every theme fills the same contract (`references/theme-contract.md`): `mode` (`dark` or `light`), `fonts.sans`/`fonts.mono`, `radius` and 32 color tokens. `scripts/apply-theme.mjs` turns a theme file in that shape into:
+
+- the block between `/* theme:start */` and `/* theme:end */` in `<frontendAppPath>/src/app/globals.css` (inserted right after `@import "tailwindcss";` when the markers are missing);
+- `<frontendAppPath>/src/app/theme.ts` (`next/font/google` loaders and `themeClassName`, used by the root layout on `<html>`).
+
+Nothing else in the project changes. Tokens missing from the theme file keep the kit default (`assets/default-theme.json`) and are printed as `kept the kit default for: ...`. Shared components use only contract tokens, so the theme restyles every screen.
+
+```bash
+node .claude/skills/config-theme/scripts/apply-theme.mjs --theme <file> [--source "<where the style came from>"]
+```
+
+With `--source`, the script also writes `docs/style-source.md` (the source, the date, the tokens that kept the default, the re-derive command).
+
+## Default mode
+
+No questions. From the project root:
+
+```bash
+node .claude/skills/config-theme/scripts/apply-theme.mjs --theme .claude/skills/config-theme/assets/default-theme.json
+```
+
+`/new-project` runs this itself when the theme answer is `default`.
+
+## Source mode
+
+`/new-project` hands this step to you (`AGENT_STEP config-theme`) when the theme answer is `source`; the source is `theme.source` in `.claude/skills/.env/skills.config.json`.
+
+1. **Read the source** with the tool that fits it:
+   - a folder of HTML/CSS in the project: Read (and Grep) its stylesheets, CSS variables, Tailwind config and font imports;
+   - a Figma file: the Figma MCP tools (variables, styles, a frame's design context);
+   - a URL: the browser (computed styles of the body, buttons, cards, inputs, menus);
+   - screenshots or images: read the image and sample the colors you see;
+   - anything else described in text: ask the user only for what you cannot find.
+2. **Fill the contract.** Write `.claude/skills/.env/theme.json` in the shape of `references/theme-contract.md`: pick `mode` from the source's page background, map each source color to the token whose role matches (surfaces, text on them, primary action, borders, focus ring, chart series, side panel), keep each `<token>`/`<token>-foreground` pair readable, and use Google Fonts families for `fonts`. Leave out what the source does not give you: the script keeps the default and lists it.
+3. **Apply:**
+
+   ```bash
+   node .claude/skills/config-theme/scripts/apply-theme.mjs --theme .claude/skills/.env/theme.json --source "<where>"
+   ```
+
+4. **Show it.** Start the dev servers (configurations in `.claude/launch.json`), screenshot `/` and `/dashboard`, and show them to the user with the list of tokens that kept the default. Ask the user to approve; on change requests, edit `theme.json`, re-run step 3 and show again.
+5. **Finish.** When bootstrapping, after approval run `node .claude/skills/new-project/scripts/bootstrap.mjs --mark-done config-theme` and re-run the bootstrap as `/new-project` says. Report the tokens that kept the default.
+
+A new kind of source changes only step 1, never the script.
+
+## Re-deriving on a project in use
+
+Same command, with the updated theme file (`docs/style-source.md` says where the style came from). Only the marked block in `globals.css` and `src/app/theme.ts` change; project CSS outside the markers stays. When `globals.css` has no markers yet (a project that predates them), the script inserts the block after `@import "tailwindcss";`: then delete the old `:root` token values and the `@theme inline` color, radius and font entries that the block now owns, so they do not override it. Running `config-shared-frontend` again resets `globals.css` to empty markers, so run this skill after it.

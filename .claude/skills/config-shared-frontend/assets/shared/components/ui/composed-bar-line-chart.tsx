@@ -29,7 +29,7 @@ function ChartEmptyState() {
   const t = useTranslations();
 
   return (
-    <div className="flex h-full items-center justify-center rounded-xl border border-dashed border-white/10 bg-white/[0.03] text-sm text-zinc-500">
+    <div className="flex h-full items-center justify-center rounded-xl border border-dashed border-border bg-muted/40 text-sm text-muted-foreground">
       {t('components.chart.empty')}
     </div>
   );
@@ -42,8 +42,8 @@ export function ComposedBarLineChart<TData extends ChartDatum>({
   lineKey,
   barLabel,
   lineLabel,
-  barColor = '#f97316',
-  lineColor = '#22c55e',
+  barColor = 'var(--chart-1)',
+  lineColor = 'var(--chart-2)',
   height = 320,
   className,
   emptyState = <ChartEmptyState />,
@@ -73,32 +73,33 @@ export function ComposedBarLineChart<TData extends ChartDatum>({
     <div className={cn('w-full', className)} style={{ height }}>
       <ResponsiveContainer width="100%" height="100%">
         <ComposedChart data={data} margin={{ top: 8, right: 8, left: 4, bottom: 4 }}>
-          <CartesianGrid vertical={false} stroke="rgba(255,255,255,0.08)" strokeDasharray="3 3" />
+          <CartesianGrid vertical={false} stroke="var(--border)" strokeDasharray="3 3" />
           <XAxis
             axisLine={false}
             dataKey={xKey as string}
             minTickGap={24}
             tickLine={false}
             tickMargin={10}
-            tick={{ fill: 'rgba(244,244,245,0.72)', fontSize: 12 }}
+            tick={{ fill: 'var(--muted-foreground)', fontSize: 12 }}
             tickFormatter={xAxisTickFormatter ? (value) => xAxisTickFormatter(value as ChartValue) : undefined}
           />
           <YAxis
             axisLine={false}
             tickLine={false}
             tickMargin={10}
-            tick={{ fill: 'rgba(244,244,245,0.6)', fontSize: 12 }}
+            tick={{ fill: 'var(--muted-foreground)', fontSize: 12 }}
             tickFormatter={(value: number) => formatValue(value, '')}
             width={80}
           />
           <Tooltip
             contentStyle={{
-              border: '1px solid rgba(255,255,255,0.08)',
+              border: '1px solid var(--border)',
               borderRadius: '16px',
-              backgroundColor: 'rgba(24,24,27,0.96)',
-              boxShadow: '0 20px 60px rgba(0, 0, 0, 0.35)',
+              backgroundColor: 'var(--popover)',
+              color: 'var(--popover-foreground)',
             }}
-            cursor={{ fill: 'rgba(255,255,255,0.04)' }}
+            wrapperClassName="shadow-xl"
+            cursor={{ fill: 'var(--muted)', fillOpacity: 0.4 }}
             formatter={(value, name) => {
               const numericValue = typeof value === 'number' ? value : typeof value === 'string' ? Number(value) : 0;
 
@@ -112,7 +113,7 @@ export function ComposedBarLineChart<TData extends ChartDatum>({
           <Legend
             verticalAlign="top"
             height={32}
-            wrapperStyle={{ fontSize: '12px', color: 'rgba(244,244,245,0.72)' }}
+            wrapperStyle={{ fontSize: '12px', color: 'var(--muted-foreground)' }}
           />
           <Bar dataKey={barKey as string} fill={barColor} name={barLabel ?? t('components.chart.bars')} radius={[10, 10, 4, 4]} maxBarSize={40} />
           <Line

@@ -36,13 +36,13 @@ export function MetricCard({
   return (
     <Card
       className={cn(
-        'relative overflow-hidden border border-white/10 bg-linear-to-br from-zinc-900 via-zinc-900/95 to-zinc-800/45 shadow-[inset_0_1px_0_rgba(255,255,255,0.07)]',
+        'relative overflow-hidden border border-border bg-linear-to-br from-card via-card/95 to-muted/45 inset-shadow-2xs inset-shadow-foreground/7',
         className,
       )}
     >
       <div
         className={cn(
-          'pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_120%_120%,rgba(245,158,11,0.12),transparent_52%)]',
+          'pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_120%_120%,color-mix(in_oklab,var(--primary)_12%,transparent),transparent_52%)]',
           overlayClassName,
         )}
       />
@@ -50,18 +50,18 @@ export function MetricCard({
       <CardHeader className={cn('relative space-y-0 pb-0.5', headerClassName)}>
         <div className="flex items-start justify-between gap-4">
           <div className="min-w-0 flex-1 space-y-1">
-            <CardTitle className={cn('truncate text-[15px] font-semibold text-zinc-100', titleClassName)}>
+            <CardTitle className={cn('truncate text-[15px] font-semibold text-foreground', titleClassName)}>
               {title}
             </CardTitle>
             {subtitle ? (
-              <p className={cn('truncate text-xs leading-snug text-zinc-400', subtitleClassName)}>{subtitle}</p>
+              <p className={cn('truncate text-xs leading-snug text-muted-foreground', subtitleClassName)}>{subtitle}</p>
             ) : null}
           </div>
 
           {icon ? (
             <span
               className={cn(
-                'shrink-0 rounded-xl border border-white/10 bg-white/5 p-3 text-zinc-400 [&_svg]:size-7',
+                'shrink-0 rounded-xl border border-border bg-muted/40 p-3 text-muted-foreground [&_svg]:size-7',
                 iconColorClassName,
                 iconContainerClassName,
               )}
@@ -73,7 +73,7 @@ export function MetricCard({
       </CardHeader>
 
       <CardContent className={cn('relative -mt-3', contentClassName)}>
-        <p className={cn('text-2xl md:text-3xl font-black tracking-tight text-zinc-100', valueClassName)}>{value}</p>
+        <p className={cn('text-2xl md:text-3xl font-black tracking-tight text-foreground', valueClassName)}>{value}</p>
       </CardContent>
     </Card>
   );

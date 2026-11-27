@@ -16,13 +16,13 @@ export function NavigationLinkCard({ href, title, description, icon, className }
       href={href}
       className={cn(
         'group relative block h-full overflow-hidden rounded-2xl border border-border/80 bg-card/70 p-5 text-card-foreground transition-all duration-300',
-        'hover:-translate-y-0.5 hover:border-primary/60 hover:shadow-[0_20px_55px_-35px_hsl(var(--primary)/0.8)]',
+        'hover:-translate-y-0.5 hover:border-primary/60 hover:shadow-[0_20px_55px_-35px_color-mix(in_oklab,var(--primary)_80%,transparent)]',
         'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50 focus-visible:ring-offset-2',
         className,
       )}
     >
       <span
-        className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_top,hsl(var(--primary)/0.16),transparent_60%)] opacity-0 transition-opacity duration-300 group-hover:opacity-100"
+        className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_top,color-mix(in_oklab,var(--primary)_16%,transparent),transparent_60%)] opacity-0 transition-opacity duration-300 group-hover:opacity-100"
         aria-hidden="true"
       />
 

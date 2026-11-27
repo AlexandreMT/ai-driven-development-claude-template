@@ -1,69 +1,18 @@
 @import "tailwindcss";
+/* theme:start */
+/* theme:end */
 
-/* Dark-only app: the `dark:` variant always resolves to the dark theme. */
+/* config-theme fills the block above with the theme tokens (`:root`) and their
+   Tailwind mappings (`@theme inline`). Keep project CSS outside the markers:
+   re-deriving the theme rewrites only what is between them. */
+
+/* The `dark:` variant follows the `dark` class that `src/app/theme.ts` puts on
+   <html> in a dark theme; a light theme never sets it. */
 @custom-variant dark (&:where(.dark, .dark *));
 
-/* Design-system tokens — dark mode only. */
-:root {
-  color-scheme: dark;
-
-  --background: hsl(222.2 84% 4.9%);
-  --foreground: hsl(210 40% 98%);
-
-  --card: hsl(222.2 84% 4.9%);
-  --card-foreground: hsl(210 40% 98%);
-
-  --popover: hsl(222.2 84% 4.9%);
-  --popover-foreground: hsl(210 40% 98%);
-
-  --primary: hsl(217.2 91.2% 59.8%);
-  --primary-foreground: hsl(0 0% 100%);
-
-  --secondary: hsl(217.2 32.6% 17.5%);
-  --secondary-foreground: hsl(210 40% 98%);
-
-  --muted: hsl(217.2 32.6% 17.5%);
-  --muted-foreground: hsl(215 20.2% 65.1%);
-
-  --accent: hsl(217.2 32.6% 17.5%);
-  --accent-foreground: hsl(210 40% 98%);
-
-  --destructive: hsl(0 62.8% 30.6%);
-  --destructive-foreground: hsl(210 40% 98%);
-
-  --border: hsl(217.2 32.6% 17.5%);
-  --input: hsl(217.2 32.6% 17.5%);
-  --ring: hsl(217.2 91.2% 59.8%);
-}
-
-@theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --color-card: var(--card);
-  --color-card-foreground: var(--card-foreground);
-  --color-popover: var(--popover);
-  --color-popover-foreground: var(--popover-foreground);
-  --color-primary: var(--primary);
-  --color-primary-foreground: var(--primary-foreground);
-  --color-secondary: var(--secondary);
-  --color-secondary-foreground: var(--secondary-foreground);
-  --color-muted: var(--muted);
-  --color-muted-foreground: var(--muted-foreground);
-  --color-accent: var(--accent);
-  --color-accent-foreground: var(--accent-foreground);
-  --color-destructive: var(--destructive);
-  --color-destructive-foreground: var(--destructive-foreground);
-  --color-border: var(--border);
-  --color-input: var(--input);
-  --color-ring: var(--ring);
-
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
-}
-
 /* Tailwind v4 changed the default `border`/`outline` color from gray-200 to
-   `currentColor`. In dark mode text is almost white, so any border without an
-   explicit color class turned white. This restores the default using the
+   `currentColor`. With light text on a dark theme, any border without an
+   explicit color class turned light. This restores the default using the
    design-system token. */
 @layer base {
   *,

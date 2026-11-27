@@ -47,14 +47,14 @@ export function SectionHeader({
           <div className="flex flex-col space-y-1">
             <h2
               className={cn(
-                'inline-block w-fit self-start bg-linear-to-r from-white to-zinc-500 bg-clip-text text-2xl font-bold tracking-tight text-transparent',
+                'inline-block w-fit self-start bg-linear-to-r from-foreground to-muted-foreground bg-clip-text text-2xl font-bold tracking-tight text-transparent',
                 titleClassName,
               )}
             >
               {title}
             </h2>
 
-            {subtitle ? <p className={cn('text-sm text-zinc-400', subtitleClassName)}>{subtitle}</p> : null}
+            {subtitle ? <p className={cn('text-sm text-muted-foreground', subtitleClassName)}>{subtitle}</p> : null}
           </div>
 
           {aside ? <div className="shrink-0">{aside}</div> : null}

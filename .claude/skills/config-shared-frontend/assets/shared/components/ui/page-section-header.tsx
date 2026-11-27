@@ -38,14 +38,14 @@ export function PageSectionHeader({
         <div className="space-y-1 flex flex-col">
           <h2
             className={cn(
-              'inline-block w-fit self-start bg-linear-to-r from-white to-zinc-500 bg-clip-text text-2xl font-bold tracking-tight text-transparent',
+              'inline-block w-fit self-start bg-linear-to-r from-foreground to-muted-foreground bg-clip-text text-2xl font-bold tracking-tight text-transparent',
               titleClassName,
             )}
           >
             {title}
           </h2>
 
-          {subtitle ? <p className={cn('text-zinc-400 text-sm', subtitleClassName)}>{subtitle}</p> : null}
+          {subtitle ? <p className={cn('text-muted-foreground text-sm', subtitleClassName)}>{subtitle}</p> : null}
         </div>
 
         {aside ? <div className="shrink-0">{aside}</div> : null}

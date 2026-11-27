@@ -24,7 +24,7 @@ export function EmptyListState({ title, subtitle, imageAlt }: EmptyListStateProp
       </div>
 
       <div className="space-y-1">
-        <h3 className="bg-gradient-to-r from-white via-zinc-200 to-zinc-500 bg-clip-text text-xl font-black text-transparent md:text-2xl">
+        <h3 className="bg-gradient-to-r from-foreground via-foreground/80 to-muted-foreground bg-clip-text text-xl font-black text-transparent md:text-2xl">
           {title}
         </h3>
         <p className="text-sm text-muted-foreground md:text-base">{subtitle}</p>

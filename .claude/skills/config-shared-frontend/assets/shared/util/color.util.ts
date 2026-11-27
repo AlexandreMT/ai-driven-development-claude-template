@@ -49,9 +49,10 @@ export function mixHexColors(baseColor: string, mixColor: string, weight: number
   return `#${red}${green}${blue}`;
 }
 
+/** `#rrggbb` plus an alpha channel (0 to 1) as an 8-digit hex color. */
 export function withAlpha(color: string, alpha: number): string {
-  const { red, green, blue } = hexToRgb(color);
-  return `rgba(${red}, ${green}, ${blue}, ${alpha})`;
+  const safeAlpha = Math.round(Math.min(Math.max(alpha, 0), 1) * 255);
+  return `${normalizeHexColor(color)}${safeAlpha.toString(16).padStart(2, '0')}`;
 }
 
 export function getColorLuminance(color: string): number {
