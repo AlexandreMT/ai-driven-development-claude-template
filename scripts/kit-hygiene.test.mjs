@@ -90,3 +90,11 @@ test('kit scripts log in English', async () => {
     assert.doesNotMatch(await read(f), PORTUGUESE_LOG, f);
   }
 });
+
+// `sed -i ''` is BSD-only and `sed -i` alone GNU-only: kit commands work on macOS and Linux.
+test('kit docs and scripts use no in-place sed', async () => {
+  for (const f of kitFiles(kitRoot)) {
+    if (f === 'scripts/kit-hygiene.test.mjs' || !/\.(md|mjs|js|tpl)$/.test(f)) continue;
+    assert.doesNotMatch(await read(f), /\bsed -i\b/, f);
+  }
+});

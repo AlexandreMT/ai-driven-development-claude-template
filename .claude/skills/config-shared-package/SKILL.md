@@ -44,5 +44,5 @@ The package has no runtime dependencies (`Id` uses `crypto.randomUUID()`). It sh
 `assets/` is the package as it lands in `packages/shared`. `package.json` carries the placeholder `__NAMESPACE__/shared`, replaced at copy time, and declares no dependency versions. Change the kernel by editing `assets/`, and keep `assets/test` passing standalone (pass `typescript` the range `npm view ts-jest peerDependencies.typescript` prints):
 
 ```bash
-T=$(mktemp -d) && cp -R .claude/skills/config-shared-package/assets/. $T && sed -i '' 's#__NAMESPACE__#@kit#' $T/package.json && (cd $T && npm install -D @types/bcrypt @types/jest @types/node jest ts-jest "typescript@$(npm view ts-jest peerDependencies.typescript)" && npm test)
+T=$(mktemp -d) && cp -R .claude/skills/config-shared-package/assets/. $T && sed 's#__NAMESPACE__#@kit#' $T/package.json > $T/package.json.tmp && mv $T/package.json.tmp $T/package.json && (cd $T && npm install -D @types/bcrypt @types/jest @types/node jest ts-jest "typescript@$(npm view ts-jest peerDependencies.typescript)" && npm test)
 ```
