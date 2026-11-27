@@ -35,7 +35,8 @@ Generate a new module deterministically in three areas of the monorepo:
 - `<frontendAppPath>/src/modules/<module-name>/pages/dashboard.page.tsx`
 - `<frontendAppPath>/src/modules/<module-name>/index.ts`
 - `<frontendAppPath>/src/app/(private)/<module-name>/page.tsx` when `(private)` exists (only `page.tsx`, no per-module `layout.tsx`)
-- `(private)` group layout (`<frontendAppPath>/src/app/(private)/layout.tsx`) updated with the module item in `NAVIGATION_SECTIONS` (id/label/href/icon/match) and the `lucide-react` icon import
+- `(private)` group layout (`<frontendAppPath>/src/app/(private)/layout.tsx`) updated with the module item in `NAVIGATION_SECTIONS` (id/labelKey/href/icon/match) and the `lucide-react` icon import
+- `navigation.items.<module-name>` added to every `<frontendAppPath>/messages/<locale>.json` when missing
 - `<scope>/<module-name>` dependency in `<frontendAppPath>/package.json`
 
 ## Package Rules
@@ -74,11 +75,11 @@ Generate a new module deterministically in three areas of the monorepo:
 
 - The project uses a **single shell** (`AdminShell` + `ShellProvider`) and a **single navigation menu** (`NAVIGATION_SECTIONS`), both in the `(private)` group layout. Module pages inherit that shell.
 - No per-module `layout.tsx` and no per-module side menu are created.
-- The dashboard uses `EmptyDashboardState` from `shared/components/ui/empty-dashboard-state.tsx` when that component exists, passing `moduleName`. When it does not exist, a simple local fallback is generated so the app compiles.
+- The dashboard uses `EmptyDashboardState` from `shared/components/ui/empty-dashboard-state.tsx`, passing `moduleName` (the Title Case menu label). When that component is missing the script fails with `Shared frontend not found; run /new-project first` before writing anything.
 - The dashboard page renders the dashboard component; the module route (`page.tsx`) renders the dashboard page.
-- Menu registration appends `{ id, label (PT-BR), href: '/<module-name>', icon, match: 'prefix' }` to the end of the first section's `items` array, with a deterministic `lucide-react` icon imported at the top of the file.
+- Menu registration appends `{ id, labelKey: 'navigation.items.<module-name>', href: '/<module-name>', icon, match: 'prefix' }` to the end of the first section's `items` array, with a generic keyword-rule `lucide-react` icon (default `Boxes`) imported at the top of the file.
 - Registration is idempotent (never duplicates `/<module-name>`) and never reorders or rewrites existing items. Failing to find `NAVIGATION_SECTIONS` is non-fatal (`[RISK]` log).
-- Menu labels are UI text and stay in PT-BR with correct accents.
+- Menu labels are message keys; the default text is the module name in Title Case and the agent translates it in each locale file after the run.
 - Frontend folders and files are lowercase kebab-case; components end in `.component.tsx`, inner pages in `.page.tsx` (see `.claude/rules/naming.md`).
 
 ## Flags

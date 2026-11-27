@@ -20,13 +20,13 @@ All work is done by a cross-platform Node script. Namespace and default paths co
 ## Workflow
 
 1. Read the module name from the user's request (kebab-case, English — see `.claude/rules/naming.md`).
-2. Run from the repository root:
+2. Run from the repository root (after `/new-project`, which provides the shared frontend):
 
    ```bash
    node .claude/skills/config-new-module/scripts/create-module.mjs <module-name>
    ```
 
-3. Check the output against the Output Contract below.
+3. Check the output against the Output Contract below, then review/translate the new `navigation.items.<module-name>` message in every locale file.
 4. If the log shows `[RISK]` for the navigation menu (`NAVIGATION_SECTIONS` not found), tell the user the module was created but not added to the menu.
 
 ## Commands
@@ -68,20 +68,22 @@ And updates:
 
 - `<backendAppPath>/src/app.module.ts` — imports and registers `<ModuleName>Module`.
 - `<frontendAppPath>/src/app/(private)/layout.tsx` (or `src/app/layout.tsx` as fallback) — appends the module to `NAVIGATION_SECTIONS` and ensures the `lucide-react` icon import.
+- `<frontendAppPath>/messages/<locale>.json` — adds `navigation.items.<module-name>` when missing.
 - `<backendAppPath>/package.json` and `<frontendAppPath>/package.json` — add the `<scope>/<module-name>` dependency.
 
 See `references/module-template.md` for the full contract of each generated file.
 
 ## Dashboard Rule
 
-- When `shared/components/ui/empty-dashboard-state.tsx` exists, `<module-name>-dashboard.component.tsx` renders `EmptyDashboardState` with `moduleName`. Otherwise the script writes a simple local fallback so the app still compiles.
-- `moduleName` is optional on `EmptyDashboardState`; without it the default title is kept.
+- `<module-name>-dashboard.component.tsx` renders `EmptyDashboardState` (from `@/shared/components/ui/empty-dashboard-state`) with `moduleName` set to the module's menu label (`Project Tasks` for `project-tasks`).
+- The script requires `shared/components/ui/empty-dashboard-state.tsx`. When it is missing it fails before writing anything with `Shared frontend not found; run /new-project first`.
 
 ## Navigation Menu Rule
 
 - The single menu is `const NAVIGATION_SECTIONS: SidebarMenuSection[] = [...]` in `app/(private)/layout.tsx`, which feeds the `SidebarMenu` of the `AdminShell`.
-- The new item `{ id, label, href: '/<module-name>', icon, match: 'prefix' }` is appended to the end of the **first section's** `items` array. The `lucide-react` icon is chosen deterministically from the module name.
-- Menu labels are UI text and stay in PT-BR with correct accents (e.g. `Autenticação`, `Cartões`, `Transações`).
+- The new item `{ id, labelKey: 'navigation.items.<module-name>', href: '/<module-name>', icon, match: 'prefix' }` is appended to the end of the **first section's** `items` array. The `lucide-react` icon comes from generic keyword rules on the module name (`auth|permission|access|role|security` -> `ShieldCheck`, `user|member|people|team` -> `Users`, `setting|config|preference` -> `Settings`, `report|document|file` -> `FileText`, otherwise `Boxes`).
+- Labels are message keys, never literals. The script writes `navigation.items.<module-name>` (the module name in Title Case, e.g. `Project Tasks`) into every `<frontendAppPath>/messages/<locale>.json` where the key is missing.
+- **After the run, review and translate** `navigation.items.<module-name>` in each locale file (the log line `[AI] review/translate navigation.items.<module-name> in <files>` lists them).
 - Registration is **idempotent** (skipped when `/<module-name>` is already present) and **non-destructive** (existing items are never reordered or rewritten).
 - When `NAVIGATION_SECTIONS` or its `items` array cannot be found, registration is skipped with a `[RISK]` log; module creation still succeeds.
 

@@ -6,6 +6,8 @@ import { fileURLToPath } from 'node:url';
 import { resolveNamespace, resolveSkillPaths } from '../../utils/resolve-skill-config.mjs';
 import { createSkillRunLogger } from '../../utils/skill-run-log.mjs';
 import { createSkillRunOps } from '../../utils/skill-run-ops.mjs';
+import { listLocaleFiles, setMessageIfMissing } from '../../utils/message-files.mjs';
+import { addNavigationEntry, resolveMenuIcon, toMenuLabel } from './navigation.mjs';
 
 let activeRunOps = null;
 
@@ -14,9 +16,9 @@ function usage() {
   node create-module.mjs <module-name> [--scope @namespace] [--force]
 
 Examples:
-  node create-module.mjs billing
-  node create-module.mjs classification --scope @namespace
-  node create-module.mjs payments --force`);
+  node create-module.mjs tasks
+  node create-module.mjs projects --scope @namespace
+  node create-module.mjs members --force`);
 }
 
 function parseArgs(argv) {
@@ -81,266 +83,41 @@ function toPosixPath(value) {
   return value.replace(/\\/g, '/');
 }
 
-const MODULE_MAIN_MENU_LABELS = {
-  accounts: 'Contas',
-  auth: 'Autenticação',
-  autenticacao: 'Autenticação',
-  categories: 'Categorias',
-  'credit-cards': 'Cartões',
-  cartoes: 'Cartões',
-  example: 'Exemplos',
-  examples: 'Exemplos',
-  'finance-hub': 'Hub Financeiro',
-  recurring: 'Recorrentes',
-  statements: 'Extratos',
-  transactions: 'Transações',
-  transacoes: 'Transações',
-};
-
-const MODULE_MENU_WORD_ACCENT_OVERRIDES = {
-  aplicacao: 'Aplicação',
-  autenticacao: 'Autenticação',
-  cartoes: 'Cartões',
-  categorias: 'Categorias',
-  configuracoes: 'Configurações',
-  conexoes: 'Conexões',
-  consolidacao: 'Consolidação',
-  conciliacao: 'Conciliação',
-  creditos: 'Créditos',
-  diagnostico: 'Diagnóstico',
-  estagio: 'Estágio',
-  extratos: 'Extratos',
-  historico: 'Histórico',
-  informacoes: 'Informações',
-  integracoes: 'Integrações',
-  modulo: 'Módulo',
-  notificacoes: 'Notificações',
-  parametros: 'Parâmetros',
-  permissoes: 'Permissões',
-  relatorios: 'Relatórios',
-  revisao: 'Revisão',
-  transacoes: 'Transações',
-  usuarios: 'Usuários',
-  validacao: 'Validação',
-  variacoes: 'Variações',
-  visao: 'Visão',
-};
-
-const MODULE_MAIN_MENU_ICONS = {
-  accounts: 'wallet',
-  auth: 'shield-check',
-  categories: 'tags',
-  'credit-cards': 'credit-card',
-  example: 'flask-conical',
-  examples: 'flask-conical',
-  'finance-hub': 'wallet',
-  recurring: 'repeat',
-  statements: 'file-text',
-  transactions: 'arrow-right-left',
-};
-
-const MODULE_MAIN_MENU_ICON_RULES = [
-  { icon: 'wallet', keywords: ['account', 'wallet', 'bank', 'balance'] },
-  { icon: 'tags', keywords: ['categor', 'tag', 'classif'] },
-  { icon: 'credit-card', keywords: ['card', 'credit'] },
-  { icon: 'repeat', keywords: ['recurr', 'repeat', 'subscription'] },
-  { icon: 'file-text', keywords: ['statement', 'invoice', 'report', 'document'] },
-  { icon: 'arrow-right-left', keywords: ['transaction', 'transfer', 'movement', 'payment'] },
-  { icon: 'shield-check', keywords: ['auth', 'permission', 'access', 'role', 'security'] },
-  { icon: 'flask-conical', keywords: ['example', 'demo', 'sample'] },
-];
-
-const LUCIDE_ICON_COMPONENT_BY_MAIN_MENU_ICON = {
-  'arrow-right-left': 'ArrowRightLeft',
-  boxes: 'Boxes',
-  'credit-card': 'CreditCard',
-  'file-text': 'FileText',
-  'flask-conical': 'FlaskConical',
-  repeat: 'Repeat',
-  'shield-check': 'Fingerprint',
-  tags: 'Tags',
-  wallet: 'Wallet',
-};
-
-function toTitleCaseFromKebab(value) {
-  return value
-    .split('-')
-    .filter(Boolean)
-    .map((part) => {
-      const normalizedPart = part.toLowerCase();
-      if (MODULE_MENU_WORD_ACCENT_OVERRIDES[normalizedPart]) {
-        return MODULE_MENU_WORD_ACCENT_OVERRIDES[normalizedPart];
-      }
-      return normalizedPart.charAt(0).toUpperCase() + normalizedPart.slice(1);
-    })
-    .join(' ');
-}
-
-function resolveMainMenuLabel(moduleName) {
-  return MODULE_MAIN_MENU_LABELS[moduleName] || toTitleCaseFromKebab(moduleName);
-}
-
-function resolveMainMenuIcon(moduleName) {
-  if (MODULE_MAIN_MENU_ICONS[moduleName]) {
-    return MODULE_MAIN_MENU_ICONS[moduleName];
-  }
-
-  const normalizedName = moduleName.toLowerCase();
-  for (const rule of MODULE_MAIN_MENU_ICON_RULES) {
-    if (rule.keywords.some((keyword) => normalizedName.includes(keyword))) {
-      return rule.icon;
-    }
-  }
-
-  return 'boxes';
-}
-
-function resolveMainMenuLucideIcon(moduleName) {
-  const menuIcon = resolveMainMenuIcon(moduleName);
-  return LUCIDE_ICON_COMPONENT_BY_MAIN_MENU_ICON[menuIcon] || 'Boxes';
-}
-
-function parseLucideImportSpecifiers(importSpecifiersRaw) {
-  return importSpecifiersRaw
-    .split(',')
-    .map((part) => part.trim())
-    .filter(Boolean);
-}
-
-// Finds the index of the `]` that closes the array opened at `openIndex` (the
-// position of `[`), skipping single/double/template-quoted strings so brackets
-// inside values are not counted. Returns -1 when there is no matching bracket.
-function findMatchingBracket(source, openIndex) {
-  if (source[openIndex] !== '[') return -1;
-  let depth = 0;
-  let quote = '';
-  for (let i = openIndex; i < source.length; i += 1) {
-    const ch = source[i];
-    if (quote) {
-      if (ch === '\\') {
-        i += 1;
-        continue;
-      }
-      if (ch === quote) {
-        quote = '';
-      }
-      continue;
-    }
-    if (ch === "'" || ch === '"' || ch === '`') {
-      quote = ch;
-      continue;
-    }
-    if (ch === '[') depth += 1;
-    else if (ch === ']') {
-      depth -= 1;
-      if (depth === 0) return i;
-    }
-  }
-  return -1;
-}
-
-// Ensures `iconComponent` is present in the 'lucide-react' import, keeping the
-// specifiers sorted. Returns the (possibly updated) source.
-function ensureLucideIconImport(source, iconComponent) {
-  // `[^{}]*` keeps the match from spanning other imports (an import's specifier
-  // list contains no braces), so we match exactly the 'lucide-react' import and
-  // not an earlier import through backtracking.
-  const lucideImportRegex = /import\s*\{([^{}]*)\}\s*from\s*['"]lucide-react['"];/m;
-  const lucideImportMatch = source.match(lucideImportRegex);
-  if (!lucideImportMatch) {
-    // No existing import: add one right after the first import line.
-    const importLine = `import { ${iconComponent} } from 'lucide-react';`;
-    const firstImportMatch = source.match(/^import .*$/m);
-    if (!firstImportMatch) {
-      return `${importLine}\n${source}`;
-    }
-    const insertAt = firstImportMatch.index + firstImportMatch[0].length;
-    return `${source.slice(0, insertAt)}\n${importLine}${source.slice(insertAt)}`;
-  }
-
-  const specifiers = new Set(parseLucideImportSpecifiers(lucideImportMatch[1]));
-  if (specifiers.has(iconComponent)) {
-    return source;
-  }
-  specifiers.add(iconComponent);
-  const nextImportLine = `import { ${Array.from(specifiers)
-    .sort((a, b) => a.localeCompare(b))
-    .join(', ')} } from 'lucide-react';`;
-  return source.replace(lucideImportRegex, nextImportLine);
-}
-
-// Registers the module in the project's navigation menu. The menu is the
-// `NAVIGATION_SECTIONS` constant (type `SidebarMenuSection[]`) declared in the
-// (private) group layout. The entry is appended (non-destructively) to the end of
-// the first section's `items` array, preserving the curated items. Structural
-// failures are non-fatal (only logged) so module creation is not aborted.
-async function ensureFrontendNavigationMenuEntry({ navigationLayoutPath, moduleName, logger }) {
+// Registers the module in `NAVIGATION_SECTIONS` (private group layout) and adds its label key to every
+// locale file. Structural failures are non-fatal (logged as risks) so module creation is not aborted.
+async function ensureFrontendNavigationMenuEntry({ navigationLayoutPath, frontendDir, moduleName, logger }) {
   if (!(await pathExists(navigationLayoutPath))) {
     logger.risk(`Navigation layout not found; menu registration skipped: ${navigationLayoutPath}`);
     return;
   }
 
+  const icon = resolveMenuIcon(moduleName);
   const source = await fs.readFile(navigationLayoutPath, 'utf8');
+  const result = addNavigationEntry(source, moduleName, icon);
 
-  const navRegex = /const\s+NAVIGATION_SECTIONS\s*(?::[^=]*)?=\s*\[/m;
-  const navMatch = source.match(navRegex);
-  if (!navMatch) {
-    logger.risk(`NAVIGATION_SECTIONS not found in ${navigationLayoutPath}; menu registration skipped.`);
+  if (result.risk) {
+    logger.risk(`${result.risk} (${navigationLayoutPath})`);
     return;
   }
-
-  const expectedHref = `/${moduleName}`;
-  // The regex ends exactly at the `[` that opens the array (the `[` of the
-  // `SidebarMenuSection[]` type sits before the `=`, so indexOf cannot find it).
-  // The end of the match points at the correct bracket.
-  const navOpenBracketIndex = navMatch.index + navMatch[0].length - 1;
-  const navCloseBracketIndex = findMatchingBracket(source, navOpenBracketIndex);
-  if (navCloseBracketIndex === -1) {
-    logger.risk(`Malformed NAVIGATION_SECTIONS in ${navigationLayoutPath}; menu registration skipped.`);
-    return;
-  }
-
-  const navBlock = source.slice(navOpenBracketIndex, navCloseBracketIndex + 1);
-  // Idempotency: do not duplicate when the module route is already in the menu.
-  if (new RegExp(`href:\\s*['"]${expectedHref.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&')}['"]`).test(navBlock)) {
+  if (!result.added) {
     logger.step(`Navigation menu already contained module ${moduleName} in ${navigationLayoutPath}.`);
     return;
   }
 
-  // Find the first section's `items` array inside the navigation block.
-  const itemsKeyIndex = source.indexOf('items', navOpenBracketIndex);
-  if (itemsKeyIndex === -1 || itemsKeyIndex > navCloseBracketIndex) {
-    logger.risk(`No section with 'items' in NAVIGATION_SECTIONS (${navigationLayoutPath}); menu registration skipped.`);
-    return;
+  await writeFile(navigationLayoutPath, result.source);
+  logger.step(`Navigation menu updated with module ${moduleName} (${icon}): ${navigationLayoutPath}`);
+
+  const messageKey = `navigation.items.${moduleName}`;
+  const changedFiles = [];
+  for (const locale of await listLocaleFiles(frontendDir)) {
+    const messagesPath = path.join(frontendDir, 'messages', `${locale}.json`);
+    if (await setMessageIfMissing(messagesPath, messageKey, toMenuLabel(moduleName))) {
+      changedFiles.push(messagesPath);
+    }
   }
-  const itemsOpenBracketIndex = source.indexOf('[', itemsKeyIndex);
-  const itemsCloseBracketIndex = findMatchingBracket(source, itemsOpenBracketIndex);
-  if (itemsOpenBracketIndex === -1 || itemsCloseBracketIndex === -1 || itemsCloseBracketIndex > navCloseBracketIndex) {
-    logger.risk(`Malformed 'items' array in NAVIGATION_SECTIONS (${navigationLayoutPath}); menu registration skipped.`);
-    return;
+  if (changedFiles.length > 0) {
+    logger.ai(`review/translate ${messageKey} in ${changedFiles.join(', ')}`);
   }
-
-  const iconComponent = resolveMainMenuLucideIcon(moduleName);
-  const label = resolveMainMenuLabel(moduleName);
-  logger.ai(`icon and PT-BR label resolved deterministically for module ${moduleName}: ${label} (${iconComponent}).`);
-
-  const newItem = `{ id: '${moduleName}', label: '${label}', href: '${expectedHref}', icon: ${iconComponent}, match: 'prefix' }`;
-  const inner = source.slice(itemsOpenBracketIndex + 1, itemsCloseBracketIndex);
-  const innerTrimmedRight = inner.replace(/\s+$/, '');
-  const hasExistingItem = innerTrimmedRight.trim().length > 0;
-  const needsComma = hasExistingItem && !innerTrimmedRight.trim().endsWith(',');
-  const rebuiltInner = `${innerTrimmedRight}${needsComma ? ',' : ''}\n      ${newItem},\n    `;
-
-  let updated = source.slice(0, itemsOpenBracketIndex + 1) + rebuiltInner + source.slice(itemsCloseBracketIndex);
-  updated = ensureLucideIconImport(updated, iconComponent);
-
-  if (updated === source) {
-    logger.step(`Navigation menu was already up to date in ${navigationLayoutPath}.`);
-    return;
-  }
-
-  await writeFile(navigationLayoutPath, updated);
-  logger.step(`Navigation menu updated with module ${moduleName}: ${navigationLayoutPath}`);
 }
 
 async function pathExists(targetPath) {
@@ -531,7 +308,7 @@ async function main() {
       cliScope: scopeArg,
       fallbackScope: sharedScopeFromPackage,
     });
-    logger.step(`Namespace resolvido: ${scope}.`);
+    logger.step(`Namespace resolved: ${scope}.`);
 
     const packageName = `${scope}/${moduleName}`;
     const sharedDependency = `${scope}/${sharedModule}`;
@@ -556,8 +333,11 @@ async function main() {
     const frontendDashboardComponentFileName = `${moduleName}-dashboard.component.tsx`;
     const frontendDashboardPageName = 'DashboardPage';
     const frontendDashboardPageFileName = 'dashboard.page.tsx';
-    const frontendDashboardModuleName = resolveMainMenuLabel(moduleName);
-    const hasFrontendEmptyDashboardState = await pathExists(frontendEmptyDashboardStatePath);
+    const frontendDashboardModuleName = toMenuLabel(moduleName);
+    if (!(await pathExists(frontendEmptyDashboardStatePath))) {
+      throw new Error('Shared frontend not found; run /new-project first');
+    }
+    logger.step(`Base empty-dashboard component detected: ${frontendEmptyDashboardStatePath}.`);
 
     await ensureTargetPathAvailability({
       targetPath: targetDir,
@@ -688,30 +468,10 @@ export class ${backendModuleClassName} {}
     const backendPrismaModel = `// Prisma models for module: ${moduleName}
 // Add concrete models for this module below.
 `;
-    if (hasFrontendEmptyDashboardState) {
-      logger.step(`Base empty-dashboard component detected: ${frontendEmptyDashboardStatePath}.`);
-    } else {
-      logger.step(
-        `Base empty-dashboard component not found (${frontendEmptyDashboardStatePath}); applying a local fallback to avoid a compile error.`,
-      );
-    }
-
-    const frontendDashboardComponentTsx = hasFrontendEmptyDashboardState
-      ? `import { EmptyDashboardState } from '@/shared/components/ui/empty-dashboard-state';
+    const frontendDashboardComponentTsx = `import { EmptyDashboardState } from '@/shared/components/ui/empty-dashboard-state';
 
 export function ${frontendDashboardComponentName}() {
   return <EmptyDashboardState moduleName="${frontendDashboardModuleName}" />;
-}
-`
-      : `export function ${frontendDashboardComponentName}() {
-  return (
-    <section className="space-y-1">
-      <h1 className="text-2xl font-semibold tracking-tight">${moduleClassName} Dashboard</h1>
-      <p className="text-sm text-muted-foreground">
-        Estrutura inicial do módulo ${moduleName}.
-      </p>
-    </section>
-  );
 }
 `;
     const frontendDashboardPageTsx = `import { ${frontendDashboardComponentName} } from "../components/${moduleName}-dashboard.component";
@@ -802,6 +562,7 @@ export * from "./pages/dashboard.page";
     logger.step(`created file: ${frontendAppRoutePagePath}`);
     await ensureFrontendNavigationMenuEntry({
       navigationLayoutPath: frontendNavigationLayoutPath,
+      frontendDir: path.join(rootDir, frontendAppPath),
       moduleName,
       logger,
     });
