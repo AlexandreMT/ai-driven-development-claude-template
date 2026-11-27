@@ -98,16 +98,38 @@ test('APP_NAME survives quotes in the display name', () => {
   assert.equal(renderAppName("const APP_NAME = 'x';", 'A $& B'), 'const APP_NAME = "A $& B";');
 });
 
-test('the UI packages are installed at their decided versions', async () => {
+async function frontendFixture(frontendPackage) {
   const rootDir = await fs.mkdtemp(join(os.tmpdir(), 'shared-frontend-'));
+  const decided = Object.fromEntries(FRONTEND_UI_PACKAGES.filter((name) => name !== 'clsx').map((name, index) => [name, `1.${index}.0`]));
+  await fs.mkdir(join(rootDir, '.claude/skills/.env'), { recursive: true });
+  await fs.writeFile(join(rootDir, '.claude/skills/.env/version-check.json'), JSON.stringify({ resolved: decided, conflicts: [], decisions: {}, decided }));
+  await fs.mkdir(join(rootDir, 'apps/frontend'), { recursive: true });
+  await fs.writeFile(join(rootDir, 'apps/frontend/package.json'), JSON.stringify(frontendPackage));
+  return { rootDir, frontendDir: join(rootDir, 'apps/frontend'), decided };
+}
+
+test('only the UI packages the frontend does not declare are installed, at their decided versions', async () => {
+  // The template declared clsx (so the version check left it out of the table) and the project
+  // already pins sonner; neither is installed again.
+  const { rootDir, frontendDir, decided } = await frontendFixture({ dependencies: { clsx: '^2.1.1' }, devDependencies: { sonner: '^2.0.0' } });
   try {
-    const decided = Object.fromEntries(FRONTEND_UI_PACKAGES.map((name, index) => [name, `1.${index}.0`]));
-    await fs.mkdir(join(rootDir, '.claude/skills/.env'), { recursive: true });
-    await fs.writeFile(join(rootDir, '.claude/skills/.env/version-check.json'), JSON.stringify({ resolved: decided, conflicts: [], decisions: {}, decided }));
     const calls = [];
-    await installFrontendPackages({ rootDir, frontendPkg: '@acme/frontend', run: async (argv) => calls.push(argv) });
-    assert.deepEqual(calls, [['npm', 'install', ...FRONTEND_UI_PACKAGES.map((name) => `${name}@${decided[name]}`), '--workspace', '@acme/frontend']]);
+    await installFrontendPackages({ rootDir, frontendDir, frontendPkg: '@acme/frontend', run: async (argv) => calls.push(argv) });
+    const missing = FRONTEND_UI_PACKAGES.filter((name) => name !== 'clsx' && name !== 'sonner');
+    assert.deepEqual(calls, [['npm', 'install', ...missing.map((name) => `${name}@${decided[name]}`), '--workspace', '@acme/frontend']]);
     assert.ok(FRONTEND_UI_PACKAGES.includes('next-intl'));
+  } finally {
+    await fs.rm(rootDir, { recursive: true, force: true });
+  }
+});
+
+test('nothing is installed when the frontend declares every UI package', async () => {
+  const all = Object.fromEntries(FRONTEND_UI_PACKAGES.map((name) => [name, '*']));
+  const { rootDir, frontendDir } = await frontendFixture({ dependencies: all });
+  try {
+    const calls = [];
+    await installFrontendPackages({ rootDir, frontendDir, frontendPkg: '@acme/frontend', run: async (argv) => calls.push(argv) });
+    assert.deepEqual(calls, []);
   } finally {
     await fs.rm(rootDir, { recursive: true, force: true });
   }

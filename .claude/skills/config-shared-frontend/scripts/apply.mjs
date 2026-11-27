@@ -4,7 +4,7 @@ import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { execFileSync, execSync } from 'node:child_process'
 import { requireProjectAnswer } from '../../utils/project-answers.mjs'
-import { decidedSpecs } from '../../utils/version-check.mjs'
+import { projectSpec } from '../../utils/version-check.mjs'
 
 const root = process.cwd()
 // UI packages of the frontend, installed at the versions /new-project's version check decided.
@@ -137,12 +137,22 @@ function run(command) {
   execSync(command, { stdio: 'inherit', cwd: root })
 }
 
+// Installs only the UI packages the frontend does not declare yet (a declared range, the
+// template's or the project's, stays as it is), at the range the project declares elsewhere,
+// else the decided version.
 export async function installFrontendPackages({
   rootDir,
+  frontendDir,
   frontendPkg,
   run = ([command, ...args]) => execFileSync(command, args, { stdio: 'inherit', cwd: rootDir }),
 }) {
-  await run(['npm', 'install', ...(await decidedSpecs(rootDir, FRONTEND_UI_PACKAGES)), '--workspace', frontendPkg])
+  const pkg = JSON.parse(fs.readFileSync(path.join(frontendDir, 'package.json'), 'utf8'))
+  const declared = { ...pkg.dependencies, ...pkg.devDependencies }
+  const missing = FRONTEND_UI_PACKAGES.filter((name) => !declared[name])
+  if (missing.length === 0) return
+  const specs = []
+  for (const name of missing) specs.push(await projectSpec(rootDir, name))
+  await run(['npm', 'install', ...specs, '--workspace', frontendPkg])
 }
 
 async function main() {
@@ -159,7 +169,7 @@ async function main() {
 
   console.log(`→ Applying config-shared-frontend to ${path.relative(root, frontendDir)} (package: ${frontendPkg})`)
 
-  await installFrontendPackages({ rootDir: root, frontendPkg })
+  await installFrontendPackages({ rootDir: root, frontendDir, frontendPkg })
 
   // shared/ — presentation and utilities only. Navigation does NOT live here:
   // routes are application state and live in the (private) layout.
