@@ -841,11 +841,6 @@ async function patchRootPackageJson(rootDir, scope) {
   pkg.scripts.test = 'turbo run test';
   pkg.scripts.format = pkg.scripts.format ?? 'prettier --write "**/*.{ts,tsx,md}"';
 
-  pkg.devDependencies = pkg.devDependencies ?? {};
-  if (!pkg.devDependencies['ts-node']) {
-    pkg.devDependencies['ts-node'] = '^10.9.2';
-  }
-
   await writeJson(packagePath, pkg);
 }
 
@@ -1313,7 +1308,7 @@ async function main() {
       packageJsonPath: path.join(rootDir, 'package.json'),
       depName: 'prettier',
       installCommand: 'npm',
-      installArgs: ['install', '-D', 'prettier@^3.7.4'],
+      installArgs: ['install', '-D', 'prettier'],
       cwd: rootDir,
     });
     if (!prettierInstalled) {
