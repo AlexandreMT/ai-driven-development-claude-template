@@ -59,7 +59,7 @@ export function createSkillRunOps({ rootDir, logger, dryRun = false }) {
     if (previous === normalized) {
       logger?.file?.('skip', filePath, {
         dryRun,
-        note: note || 'inalterado',
+        note: note || 'unchanged',
       });
       return {
         changed: false,

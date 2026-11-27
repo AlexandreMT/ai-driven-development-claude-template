@@ -82,3 +82,11 @@ test('kit has no root package.json and no .mcp.json', () => {
   assert.equal(existsSync(join(kitRoot, 'package.json')), false);
   assert.equal(existsSync(join(kitRoot, '.mcp.json')), false);
 });
+
+// Code and its log lines are English; only message files hold UI text in other languages.
+const PORTUGUESE_LOG = /\b(atualizad[oa]s?|inalterad[oa]|altera[cç](?:ao|ão|oes|ões)|incrementalmente|nenhuma|porta)\b/i;
+test('kit scripts log in English', async () => {
+  for (const f of kitFiles(kitRoot).filter(isKitScript)) {
+    assert.doesNotMatch(await read(f), PORTUGUESE_LOG, f);
+  }
+});
