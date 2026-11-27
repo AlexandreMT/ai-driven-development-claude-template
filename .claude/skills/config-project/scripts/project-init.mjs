@@ -766,6 +766,10 @@ async function ensureBackendApp({ rootDir, backendPath, backendName, backendPare
   return true;
 }
 
+function escapeRegExp(input) {
+  return input.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
 async function upsertEnvFile(filePath, entries, { keepExisting = [] } = {}) {
   const previous = (await pathExists(filePath)) ? await fs.readFile(filePath, 'utf8') : '';
   const next = upsertEnvContent(previous, entries, { keepExisting });
