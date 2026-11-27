@@ -5,11 +5,34 @@ import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { pathToFileURL } from 'node:url';
 import { readProjectAnswers, validateAnswers, writeProjectAnswers } from '../../utils/project-answers.mjs';
-import { DECISION_EXIT_CODE, readVersionCheck, recordDecisions, VERSION_CHECK_PATH, writeVersionCheck } from '../../utils/version-check.mjs';
+import {
+  clearDecision,
+  DECISION_EXIT_CODE,
+  readVersionCheck,
+  recordDecisions,
+  VERSION_CHECK_PATH,
+  versionTable,
+  writeVersionCheck,
+} from '../../utils/version-check.mjs';
 
 const SHIPPED_LOCALES = ['pt-BR', 'en'];
 const STATE_PATH = '.claude/skills/.env/bootstrap-state.json';
 const DEFAULT_THEME = '.claude/skills/config-theme/assets/default-theme.json';
+const COMPOSE_PATH = 'apps/backend/docker-compose.yml';
+// The only step that stops for a version decision; exit code 4 from any other step is a failure.
+const DECISION_STEP = 'config-project';
+// The first step that consumes each answer; once it completed, the bootstrap cannot change it.
+const ANSWER_CONSUMERS = {
+  slug: 'config-project',
+  namespace: 'config-project',
+  auth: 'config-project',
+  displayName: 'config-shared-frontend',
+  locales: 'config-i18n',
+  defaultLocale: 'config-i18n',
+  theme: 'config-theme',
+};
+// Keys an --answers-file may hold: the answer flags, so free text never passes through a shell.
+const ANSWER_FLAGS = ['name', 'slug', 'locales', 'default-locale', 'auth', 'theme', 'theme-source'];
 
 const skills = (name) => `.claude/skills/${name}`;
 
@@ -84,8 +107,8 @@ export async function runBootstrap({ rootDir, steps, run = spawnCommand }) {
         for (const argv of step.commands ?? []) await run(argv, rootDir);
       }
     } catch (error) {
-      // A step script that stops for a version decision; it runs again once the user decided.
-      if (error.exitCode === DECISION_EXIT_CODE) return { status: 'decision', stepId: step.id };
+      // config-project stops for a version decision; it runs again once the user decided.
+      if (error.exitCode === DECISION_EXIT_CODE && step.id === DECISION_STEP) return { status: 'decision', stepId: step.id };
       return { status: 'failed', stepId: step.id, error };
     }
     await markStepDone(rootDir, step.id);
@@ -93,13 +116,15 @@ export async function runBootstrap({ rootDir, steps, run = spawnCommand }) {
   return { status: 'done' };
 }
 
-export function mergeAnswers(stored, values) {
+// The flags over the stored answers. A new name re-derives the slug, unless config-project
+// already consumed it; the same name keeps a confirmed slug.
+export function mergeAnswers(stored, values, { completed = [] } = {}) {
   const merged = { ...stored };
   if (values.name !== undefined) merged.displayName = values.name;
   if (values.slug !== undefined) {
+    if (values.slug !== stored.slug) delete merged.namespace;
     merged.slug = values.slug;
-    delete merged.namespace;
-  } else if (values.name !== undefined) {
+  } else if (values.name !== undefined && values.name !== stored.displayName && !completed.includes(ANSWER_CONSUMERS.slug)) {
     delete merged.slug;
     delete merged.namespace;
   }
@@ -112,6 +137,52 @@ export function mergeAnswers(stored, values) {
     if (values['theme-source'] !== undefined) merged.theme.source = values['theme-source'];
   }
   return merged;
+}
+
+const isUnset = (value) => value === undefined || value === null || value === '' || (Array.isArray(value) && value.length === 0);
+
+// One message per stored answer that differs in `answers` although a completed step consumed it.
+export function consumedAnswerChanges(stored, answers, completed) {
+  const before = validateAnswers(stored).answers ?? stored;
+  return Object.entries(ANSWER_CONSUMERS)
+    .filter(([field, step]) => field !== 'namespace' && completed.includes(step) && !isUnset(before[field]))
+    .filter(([field]) => JSON.stringify(before[field]) !== JSON.stringify(answers[field]))
+    .map(([field, step]) => `${field} cannot be changed by the bootstrap after ${step} (it is ${JSON.stringify(before[field])})`);
+}
+
+// The answer flags from a JSON file the agent wrote with its Write tool.
+export async function readAnswersFile(file) {
+  let parsed;
+  try {
+    parsed = JSON.parse(await fs.readFile(file, 'utf8'));
+  } catch (error) {
+    throw new Error(`cannot read the answers file ${file}: ${error.message}`);
+  }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error(`the answers file ${file} must hold a JSON object`);
+  const values = {};
+  for (const [key, value] of Object.entries(parsed)) {
+    if (!ANSWER_FLAGS.includes(key)) throw new Error(`unknown answer "${key}" in ${file} (known: ${ANSWER_FLAGS.join(', ')})`);
+    if (key === 'locales' && Array.isArray(value) && value.every((item) => typeof item === 'string')) values.locales = value.join(',');
+    else if (typeof value === 'string') values[key] = value;
+    else throw new Error(`"${key}" must be a string in ${file}`);
+  }
+  return values;
+}
+
+// Printed right before DONE, on every run that reaches it: the versions kept below their latest
+// release, the Postgres host port, and a warning when .mcp.json exists.
+export async function finalNotes(rootDir) {
+  const notes = [];
+  const versions = await readVersionCheck(rootDir);
+  const belowLatest = versions?.decided && versions?.resolved ? versionTable(versions) : [];
+  if (belowLatest.length > 0) notes.push('Versions below their latest stable release:', ...belowLatest.map((row) => `  ${row}`));
+  const compose = await fs.readFile(path.join(rootDir, COMPOSE_PATH), 'utf8').catch(() => '');
+  const port = /^\s*-\s*['"]?(\d+):5432['"]?\s*$/m.exec(compose)?.[1];
+  if (port) notes.push(`Postgres host port: ${port}`);
+  if (existsSync(path.join(rootDir, '.mcp.json'))) {
+    notes.push('WARNING .mcp.json exists: it can hold tokens; .gitignore keeps it out of git, so never force-add it.');
+  }
+  return notes;
 }
 
 // `<package>><peer>=<optionId>` entries; returns a message when one is not a known conflict or option.
@@ -132,10 +203,29 @@ async function recordVersionDecisions(rootDir, entries) {
   return null;
 }
 
+// Clears each named decision, so the conflict is asked again; refused once config-project
+// completed, because its versions are installed. Returns a message when refused.
+async function redecide(rootDir, keys, completed) {
+  if (completed.includes(DECISION_STEP)) {
+    return `${keys.join(', ')} cannot be decided again: ${DECISION_STEP} completed and the versions are installed`;
+  }
+  let state = await readVersionCheck(rootDir);
+  if (!state) return `no version check recorded in ${VERSION_CHECK_PATH} yet; nothing to decide again`;
+  try {
+    for (const key of keys) state = clearDecision(state, key);
+  } catch (error) {
+    return error.message;
+  }
+  await writeVersionCheck(rootDir, state);
+  return null;
+}
+
 async function main() {
   const rootDir = process.cwd();
-  const { values } = parseArgs({
+  const { values: flags } = parseArgs({
     options: {
+      'answers-file': { type: 'string' },
+      redecide: { type: 'string', multiple: true },
       name: { type: 'string' },
       slug: { type: 'string' },
       locales: { type: 'string' },
@@ -148,16 +238,40 @@ async function main() {
     },
   });
 
-  const merged = mergeAnswers(await readProjectAnswers(rootDir), values);
+  let values = flags;
+  if (flags['answers-file']) {
+    try {
+      values = { ...(await readAnswersFile(path.resolve(rootDir, flags['answers-file']))), ...flags };
+    } catch (error) {
+      console.log(`INVALID ${error.message}`);
+      return 2;
+    }
+  }
+
+  const { completed } = await readBootstrapState(rootDir);
+  const stored = await readProjectAnswers(rootDir);
+  const merged = mergeAnswers(stored, values, { completed });
   const { answers, missing, errors } = validateAnswers(merged);
   if (!answers) {
     if (missing.length > 0) console.log(`MISSING ${missing.join(',')}`);
     else console.log(`INVALID ${errors.join('; ')}`);
     return 2;
   }
+  const locked = consumedAnswerChanges(stored, answers, completed);
+  if (locked.length > 0) {
+    console.log(`INVALID ${locked.join('; ')}`);
+    return 2;
+  }
   await writeProjectAnswers(rootDir, answers);
 
   if (values['mark-done']) await markStepDone(rootDir, values['mark-done']);
+  if (values.redecide) {
+    const refused = await redecide(rootDir, values.redecide, completed);
+    if (refused) {
+      console.log(`INVALID ${refused}`);
+      return 2;
+    }
+  }
   if (values['version-decision']) {
     const invalid = await recordVersionDecisions(rootDir, values['version-decision']);
     if (invalid) {
@@ -180,6 +294,7 @@ async function main() {
     console.log(`FAILED ${result.stepId}: ${result.error.message}`);
     return 1;
   }
+  for (const line of await finalNotes(rootDir)) console.log(line);
   console.log('DONE');
   return 0;
 }

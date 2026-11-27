@@ -19,24 +19,34 @@ Not meant to be re-run on a project that is already in use.
 
 Read the stored answers with `readProjectAnswers` (`.claude/skills/utils/project-answers.mjs`). In **one** `AskUserQuestion` round, ask only the ones that are still unanswered:
 
-- **Project name**: then show the derived slug and the package namespace `@<slug>` and ask the user to confirm (or give a `--slug`).
+- **Project name**: then show the derived slug and the package namespace `@<slug>` and ask the user to confirm (or give another slug, the `slug` answer).
 - **Languages**: pt-BR, en, es, other. With more than one, ask which is the default.
 - **Auth**: `jwt` (JWT/Passport plumbing) or `none`.
 - **Theme**: `default`, or a style source: a project folder, Figma via MCP, a URL, an image, or other. For a source, ask where it is.
 
 ### 2. Run the bootstrap
 
-```bash
-node .claude/skills/new-project/scripts/bootstrap.mjs --name "<name>" [--slug <slug>] --locales pt-BR,en --default-locale pt-BR --auth jwt|none --theme default|source [--theme-source "<where>"]
+Free text (the project name, the theme source) never goes into a shell command. Write the answers with the Write tool to `.claude/skills/.env/new-project-answers.json`, using the flag names as keys (leave out what is not being answered):
+
+```json
+{ "name": "<name>", "slug": "<slug>", "locales": "pt-BR,en", "default-locale": "pt-BR", "auth": "jwt", "theme": "source", "theme-source": "<where>" }
 ```
 
-The flags are merged over the stored answers and saved before any step runs. The last stdout line and the exit code tell what happened:
+Then run, with the Bash tool's `run_in_background: true` (create-next-app, the Nest CLI and the installs take longer than a foreground command may run):
+
+```bash
+node .claude/skills/new-project/scripts/bootstrap.mjs --answers-file .claude/skills/.env/new-project-answers.json
+```
+
+Wait for the notification that the command ended, then read the end of its output. Never poll it in short loops. Every later run in this skill (`--version-decision`, `--redecide`, `--mark-done`, a plain resume) is started the same way, in the background.
+
+The answers are merged over the stored answers and saved before any step runs. An answer that a completed step already used cannot change any more: changing it ends with `INVALID <answer> cannot be changed by the bootstrap after <step>`. Tell the user, and keep the stored answer. Passing the same name again keeps a slug the user confirmed. The last stdout line and the exit code tell what happened:
 
 | Exit | Last line | Action |
 |---|---|---|
 | 0 | `DONE` | Go to step 4. |
 | 1 | `FAILED <stepId>: <message>` | Show the failing step and the message, then stop. Fixing the cause and re-running `/new-project` resumes at that step. |
-| 2 | `MISSING <fields>` or `INVALID <message>` | Ask only the missing or invalid answers, then re-run. After `--version-decision`, see step 2a. |
+| 2 | `MISSING <fields>` or `INVALID <message>` | Ask only the missing or invalid answers, write them to the answers file, then re-run. After `--version-decision` or `--redecide`, see step 2a. |
 | 1 | `ERROR <message>` | Internal failure unrelated to the answers (for example an unreadable file). Show the message and stop; do not ask the user about answers. |
 | 3 | `AGENT_STEP <stepId>` | Do the step (step 3), then re-run. |
 | 4 | `DECISION config-project` | Ask the user about each undecided version conflict (step 2a); recording the answers continues the bootstrap. |
@@ -48,7 +58,7 @@ Read `.claude/skills/.env/version-check.json`. A conflict is undecided when its 
 - **Peer conflict** (key `<package>><peer>`): explain in plain words which package needs which: "`<package>` `<version>` supports `<peer>` `<peerRange>`, but `<peer>` is `<peerVersion>`." Name the `workspace`. A package listed in `scaffold` was installed by the template and does not move. Offer one choice per entry in `options`, with its `label` and the exact versions in its `changes`:
   - `peer-compatible` moves the peer. When it exists, put it first and add "(Recommended)".
   - `dependent-compatible` moves the package. Put it first, with "(Recommended)", when there is no `peer-compatible`.
-  - `force-latest` keeps both; it warns that the install or the build may fail.
+  - `force-latest` keeps both. Its label says it writes `legacy-peer-deps=true` to the project's root `.npmrc`, so npm installs the pair, and that the build may still fail. Say that to the user.
 - **Choice** (key `choose:<package>`): two decisions set the same package to different versions. Say which decisions want which version (`versions`), and offer one choice per version.
 
 Only the user's answers decide; never pick an option for them, even when one looks obvious. Then record every answer and continue:
@@ -57,21 +67,32 @@ Only the user's answers decide; never pick an option for them, even when one loo
 node .claude/skills/new-project/scripts/bootstrap.mjs --version-decision "<key>=<optionId>" [--version-decision ...]
 ```
 
-An unknown conflict or option ends with `INVALID <message>` (exit 2): re-read the file and ask again. A recorded decision is never asked again and cannot be changed: answering it differently ends with `INVALID` (exit 2). A new `DECISION` after the answers means the re-check found new conflicts; ask about those the same way.
+An unknown conflict or option ends with `INVALID <message>` (exit 2): re-read the file and ask again. A recorded decision is never asked again, and the kit never changes one: answering it differently ends with `INVALID` (exit 2). A new `DECISION` after the answers means the re-check found new conflicts; ask about those the same way.
 
-Before the last line, the bootstrap prints every kit package it keeps below its latest stable release as `name  version  (latest X)`. Show that table to the user.
+Only when the user asks to change a recorded decision (for example `force-latest` failed with `FAILED config-project`), clear it, so the conflict is asked again:
+
+```bash
+node .claude/skills/new-project/scripts/bootstrap.mjs --redecide "<key>"
+```
+
+That works only while `config-project` has not completed. After that the versions are installed, and `--redecide` ends with `INVALID <key> cannot be decided again: config-project completed and the versions are installed`. Never use it on your own.
+
+When `config-project` checks the versions, and again right before `DONE`, the bootstrap prints every kit package it keeps below its latest stable release as `name  version  (latest X)`. Show that table to the user.
 
 ### 3. Agent steps
 
 - `config-theme`: follow `.claude/skills/config-theme/SKILL.md` in source mode, using the theme source the user gave.
 - `review-translations`: translate each file that the `config-i18n` log lists under `[AI]`.
 
-After the work, run `node .claude/skills/new-project/scripts/bootstrap.mjs --mark-done <stepId>` and re-run the bootstrap as in step 2 (the stored answers are reused, so the answer flags can be omitted).
+After the work, run `node .claude/skills/new-project/scripts/bootstrap.mjs --mark-done <stepId>` (in the background, as in step 2). It records the step and continues the bootstrap, so handle its last line as in step 2. The stored answers are reused, so no answers file is needed.
 
 ### 4. Report
 
-On exit 0, report what was created (read `.log/skills.log`) and the next steps:
+On exit 0, report what was created (read `.log/skills.log`), the lines printed right before `DONE`, and the next steps:
 
+- The versions kept below their latest release (the table), if any.
+- The Postgres host port (`Postgres host port: <port>`). The bootstrap picks 5432, or the next free port when 5432 is taken, and writes it to `apps/backend/docker-compose.yml` and `DATABASE_URL`.
+- When the output has `WARNING .mcp.json exists`, warn the user: the file can hold tokens, `.gitignore` keeps it out of git, and it must never be force-added.
 - `npm run dev` needs Docker running (Postgres).
 - Edit `NAVIGATION_SECTIONS` to shape the dashboard menu.
 - Use `/config-new-module` to add the first module.

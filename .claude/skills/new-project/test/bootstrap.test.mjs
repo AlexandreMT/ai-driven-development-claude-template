@@ -1,11 +1,22 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
+import { existsSync } from 'node:fs';
 import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { buildSteps, markStepDone, mergeAnswers, readBootstrapState, runBootstrap, spawnCommand } from '../scripts/bootstrap.mjs';
+import {
+  buildSteps,
+  consumedAnswerChanges,
+  finalNotes,
+  markStepDone,
+  mergeAnswers,
+  readAnswersFile,
+  readBootstrapState,
+  runBootstrap,
+  spawnCommand,
+} from '../scripts/bootstrap.mjs';
 
 const skillsDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 let rootDir;
@@ -83,19 +94,26 @@ test('runBootstrap stops at an unfinished agent step; --mark-done lets it contin
   assert.equal((await runBootstrap({ rootDir, steps, run: noop })).status, 'done');
 });
 
-test('a script that exits with the decision code stops as a decision and runs again next time', async () => {
-  const steps = [script('a'), script('b')];
+test('config-project exiting with the decision code stops as a decision and runs again next time', async () => {
+  const steps = [script('a'), script('config-project')];
   let decide = true;
   const ran = [];
   const run = async (argv) => {
     ran.push(argv[1]);
-    if (argv[1] === 'b' && decide) throw Object.assign(new Error('b exited with code 4'), { exitCode: 4 });
+    if (argv[1] === 'config-project' && decide) throw Object.assign(new Error('exited with code 4'), { exitCode: 4 });
   };
-  assert.deepEqual(await pick(runBootstrap({ rootDir, steps, run })), { status: 'decision', stepId: 'b' });
+  assert.deepEqual(await pick(runBootstrap({ rootDir, steps, run })), { status: 'decision', stepId: 'config-project' });
   assert.deepEqual((await readBootstrapState(rootDir)).completed, ['a']);
   decide = false;
   assert.equal((await runBootstrap({ rootDir, steps, run })).status, 'done');
-  assert.deepEqual(ran, ['a', 'b', 'b']);
+  assert.deepEqual(ran, ['a', 'config-project', 'config-project']);
+});
+
+test('exit code 4 from any other step is a failure, not a decision', async () => {
+  const run = async () => {
+    throw Object.assign(new Error('b exited with code 4'), { exitCode: 4 });
+  };
+  assert.deepEqual(await pick(runBootstrap({ rootDir, steps: [script('b')], run })), { status: 'failed', stepId: 'b' });
 });
 
 test('spawnCommand reports the exit code of a failed command', async () => {
@@ -131,6 +149,35 @@ test('CLI exits 2 listing only the missing answers', async () => {
   const result = cli('--name', 'Litera Clubs', '--auth', 'jwt');
   assert.equal(result.status, 2);
   assert.equal(lastLine(result), 'MISSING locales,defaultLocale,theme');
+});
+
+test('mergeAnswers keeps a confirmed slug when the same name is passed again', () => {
+  const stored = answers({ slug: 'custom', namespace: '@custom' });
+  const merged = mergeAnswers(stored, { name: 'Litera Clubs' });
+  assert.equal(merged.slug, 'custom');
+  assert.equal(merged.namespace, '@custom');
+});
+
+test('mergeAnswers keeps the slug on a name change once config-project consumed it', () => {
+  const merged = mergeAnswers(answers(), { name: 'Other Thing' }, { completed: ['config-project'] });
+  assert.equal(merged.displayName, 'Other Thing');
+  assert.equal(merged.slug, 'literaclubs');
+});
+
+test('an answer a completed step consumed cannot change', () => {
+  const stored = answers();
+  const changed = (overrides, completed) => consumedAnswerChanges(stored, answers(overrides), completed);
+  assert.deepEqual(changed({ auth: 'none' }, []), []);
+  assert.deepEqual(changed({ auth: 'jwt' }, ['config-project']), []);
+  assert.deepEqual(changed({ auth: 'none' }, ['config-project']), ['auth cannot be changed by the bootstrap after config-project (it is "jwt")']);
+  assert.match(changed({ slug: 'other', namespace: '@other' }, ['config-project']).join(), /^slug cannot be changed by the bootstrap after config-project/);
+  assert.deepEqual(changed({ locales: ['en'], defaultLocale: 'en' }, ['config-project']), []);
+  assert.deepEqual(changed({ locales: ['en'], defaultLocale: 'en' }, ['config-project', 'config-i18n']), [
+    'locales cannot be changed by the bootstrap after config-i18n (it is ["pt-BR","en"])',
+    'defaultLocale cannot be changed by the bootstrap after config-i18n (it is "pt-BR")',
+  ]);
+  assert.match(changed({ displayName: 'New' }, ['config-shared-frontend']).join(), /^displayName cannot be changed by the bootstrap after config-shared-frontend/);
+  assert.match(changed({ theme: { mode: 'source', source: 'x' } }, ['config-theme']).join(), /^theme cannot be changed by the bootstrap after config-theme/);
 });
 
 test('mergeAnswers re-derives slug and namespace when the name or slug flag changes', () => {
@@ -242,4 +289,98 @@ test('CLI refuses an unknown version decision with exit 2', async () => {
     assert.match(lastLine(result), /^INVALID /, decision);
   }
   assert.deepEqual((await versionState()).decisions, {});
+});
+
+test('readAnswersFile reads free text as data and refuses unknown keys', async () => {
+  const file = path.join(rootDir, 'answers.json');
+  const name = `It's "$(touch pwned)" \`x\``;
+  await writeFile(file, JSON.stringify({ name, locales: ['pt-BR', 'en'], 'theme-source': 'a folder; rm -rf /' }));
+  assert.deepEqual(await readAnswersFile(file), { name, locales: 'pt-BR,en', 'theme-source': 'a folder; rm -rf /' });
+  await writeFile(file, JSON.stringify({ nmae: 'x' }));
+  await assert.rejects(readAnswersFile(file), /unknown answer "nmae"/);
+  await writeFile(file, JSON.stringify({ auth: 1 }));
+  await assert.rejects(readAnswersFile(file), /"auth" must be a string/);
+});
+
+test('CLI stores the answers of an answers file verbatim; flags override it', async () => {
+  await kitCopy();
+  const name = `Club "$(touch pwned)" 'x'`;
+  await writeFile(path.join(rootDir, '.claude/skills/.env/answers.json'), JSON.stringify({ name, locales: 'en', 'default-locale': 'en', auth: 'jwt', theme: 'source', 'theme-source': 'figma; `id`' }));
+  await writeFile(path.join(rootDir, '.claude/skills/.env/bootstrap-state.json'), JSON.stringify({ completed: buildSteps(answers({ locales: ['en'], theme: { mode: 'source', source: 'x' } })).map((s) => s.id) }));
+  const result = cli('--answers-file', '.claude/skills/.env/answers.json', '--auth', 'none');
+  assert.equal(result.status, 0, result.stdout);
+  const { defaults } = JSON.parse(await readFile(path.join(rootDir, '.claude/skills/.env/skills.config.json'), 'utf8'));
+  assert.equal(defaults.displayName, name);
+  assert.equal(defaults.auth, 'none');
+  assert.deepEqual(defaults.theme, { mode: 'source', source: 'figma; `id`' });
+  assert.equal(existsSync(path.join(rootDir, 'pwned')), false);
+});
+
+test('CLI refuses to change an answer a completed step consumed', async () => {
+  await kitCopy();
+  await writeFile(
+    path.join(rootDir, '.claude/skills/.env/skills.config.json'),
+    JSON.stringify({ defaults: { sharedModulePath: 'packages/shared', frontendAppPath: 'apps/frontend', backendAppPath: 'apps/backend', ...answers() } }),
+  );
+  await writeFile(path.join(rootDir, '.claude/skills/.env/bootstrap-state.json'), JSON.stringify({ completed: ['config-project'] }));
+  const result = cli('--auth', 'none');
+  assert.equal(result.status, 2);
+  assert.equal(lastLine(result), 'INVALID auth cannot be changed by the bootstrap after config-project (it is "jwt")');
+  const { defaults } = JSON.parse(await readFile(path.join(rootDir, '.claude/skills/.env/skills.config.json'), 'utf8'));
+  assert.equal(defaults.auth, 'jwt');
+});
+
+test('CLI --redecide clears a decision before config-project completes, so it is asked again', async () => {
+  await projectWithVersionConflict();
+  const state = await versionState();
+  await writeFile(
+    path.join(rootDir, '.claude/skills/.env/version-check.json'),
+    JSON.stringify({ ...state, decisions: { 'ts-jest>typescript': 'force-latest' } }),
+  );
+  const result = cli('--redecide', 'ts-jest>typescript');
+  assert.equal(result.status, 4, result.stdout);
+  assert.equal(lastLine(result), 'DECISION config-project');
+  assert.deepEqual((await versionState()).decisions, {});
+  assert.equal(cli('--version-decision', 'ts-jest>typescript=peer-compatible').status, 0);
+  assert.equal((await versionState()).decided.typescript, '6.0.3');
+});
+
+test('CLI refuses --redecide once config-project completed', async () => {
+  await projectWithVersionConflict();
+  assert.equal(cli('--version-decision', 'ts-jest>typescript=peer-compatible').status, 0);
+  const result = cli('--redecide', 'ts-jest>typescript');
+  assert.equal(result.status, 2);
+  assert.match(lastLine(result), /^INVALID ts-jest>typescript cannot be decided again: config-project completed and the versions are installed/);
+  assert.deepEqual((await versionState()).decisions, { 'ts-jest>typescript': 'peer-compatible' });
+});
+
+test('CLI refuses --redecide of an unknown or undecided conflict', async () => {
+  await projectWithVersionConflict();
+  for (const key of ['jest>typescript', 'ts-jest>typescript']) {
+    const result = cli('--redecide', key);
+    assert.equal(result.status, 2, key);
+    assert.match(lastLine(result), /^INVALID /, key);
+  }
+});
+
+test('finalNotes lists the versions below latest, the Postgres host port and a .mcp.json warning', async () => {
+  assert.deepEqual(await finalNotes(rootDir), []);
+  await mkdir(path.join(rootDir, '.claude/skills/.env'), { recursive: true });
+  const resolved = { typescript: '7.0.2', jest: '30.5.2' };
+  await writeFile(path.join(rootDir, '.claude/skills/.env/version-check.json'), JSON.stringify({ resolved, decided: { ...resolved, typescript: '6.0.3' }, conflicts: [], decisions: {} }));
+  await mkdir(path.join(rootDir, 'apps/backend'), { recursive: true });
+  await writeFile(path.join(rootDir, 'apps/backend/docker-compose.yml'), "services:\n  postgres:\n    ports:\n      - '5433:5432'\n");
+  await writeFile(path.join(rootDir, '.mcp.json'), '{}');
+  const notes = await finalNotes(rootDir);
+  assert.deepEqual(notes.slice(0, 2), ['Versions below their latest stable release:', '  typescript  6.0.3  (latest 7.0.2)']);
+  assert.ok(notes.includes('Postgres host port: 5433'), notes.join('\n'));
+  assert.ok(notes.some((line) => /^WARNING \.mcp\.json exists/.test(line)), notes.join('\n'));
+});
+
+test('CLI prints the final notes right before DONE on a resumed run', async () => {
+  await projectWithVersionConflict();
+  assert.equal(cli('--version-decision', 'ts-jest>typescript=peer-compatible').status, 0);
+  const lines = cli().stdout.trim().split('\n');
+  assert.equal(lines.at(-1), 'DONE');
+  assert.ok(lines.includes('  typescript  6.0.3  (latest 7.0.2)'), lines.join('\n'));
 });

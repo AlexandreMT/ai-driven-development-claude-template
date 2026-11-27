@@ -129,7 +129,7 @@ async function peerConflict({ view, ranges, together }, pair) {
 
   options.push({
     id: 'force-latest',
-    label: `Keep ${name} ${version} and ${peer} ${peerVersion} anyway; the install or the build may fail`,
+    label: `Keep ${name} ${version} and ${peer} ${peerVersion} anyway: writes legacy-peer-deps=true to the project .npmrc so npm installs both; the build may fail`,
     changes: {},
   });
   const scaffold = [...(nameFixed ? [name] : []), ...(peerFixed ? [peer] : [])];
@@ -325,6 +325,41 @@ export function recordDecisions(state, decisions) {
   }
   const next = { ...state, decisions: { ...state.decisions, ...decisions } };
   return { ...next, decided: decideVersions(next) };
+}
+
+// The user asked to decide `key` again (allowed only before config-project installs anything):
+// its decision is removed, so the conflict is asked again.
+export function clearDecision(state, key) {
+  if (!state.conflicts.some((conflict) => conflictKey(conflict) === key)) {
+    const known = state.conflicts.map(conflictKey).join(', ') || 'none';
+    throw new Error(`no version conflict "${key}" (conflicts: ${known})`);
+  }
+  if (!state.decisions[key]) throw new Error(`${key} is not decided; answer it with --version-decision`);
+  const { [key]: _cleared, ...decisions } = state.decisions;
+  const next = { ...state, decisions };
+  return { ...next, decided: decideVersions(next) };
+}
+
+const LEGACY_PEER_DEPS = 'legacy-peer-deps=true';
+
+// A force-latest decision keeps a peer conflict on purpose, which plain `npm install` refuses
+// (ERESOLVE). It sets legacy-peer-deps=true in the project root .npmrc; other lines stay.
+// Returns whether the file changed.
+export async function ensureLegacyPeerDeps(rootDir, state) {
+  const forced = state.conflicts.some((conflict) => chosenOption(state, conflict)?.id === 'force-latest');
+  if (!forced) return false;
+  const file = path.join(rootDir, '.npmrc');
+  const current = await fs.readFile(file, 'utf8').catch((error) => {
+    if (error.code === 'ENOENT') return '';
+    throw error;
+  });
+  const lines = current.split(/\r?\n/).filter((line, index, all) => line !== '' || index < all.length - 1);
+  const at = lines.findIndex((line) => /^\s*legacy-peer-deps\s*=/.test(line));
+  if (at !== -1 && lines[at].replace(/\s/g, '') === LEGACY_PEER_DEPS) return false;
+  if (at === -1) lines.push(LEGACY_PEER_DEPS);
+  else lines[at] = LEGACY_PEER_DEPS;
+  await fs.writeFile(file, `${lines.join('\n')}\n`);
+  return true;
 }
 
 // `name  version  (latest X)` for every kit package the decided table keeps below its latest release.

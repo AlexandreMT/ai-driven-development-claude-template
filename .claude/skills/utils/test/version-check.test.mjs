@@ -7,8 +7,10 @@ import { compareVersions } from '../npm-versions.mjs';
 import {
   VERSION_CHECK_PATH,
   checkProject,
+  clearDecision,
   decidedSpec,
   decidedSpecs,
+  ensureLegacyPeerDeps,
   ensureVersionCheck,
   planPackageTargets,
   planVersionGroups,
@@ -403,4 +405,38 @@ test('a package added after the bootstrap takes the range the project declares, 
   assert.equal(await projectSpec(rootDir, 'turbo'), 'turbo@^2.6.0');
   assert.equal(await projectSpec(rootDir, 'typescript'), 'typescript@6.0.3');
   await assert.rejects(projectSpec(rootDir, 'next'), { message: 'next has no decided version; run /new-project' });
+});
+
+test('clearing a decision asks the conflict again and restores its versions', () => {
+  const decided = recordDecisions(conflictState(), { 'ts-jest>typescript': 'peer-compatible' });
+  const cleared = clearDecision(decided, 'ts-jest>typescript');
+  assert.deepEqual(cleared.decisions, {});
+  assert.equal(cleared.decided.typescript, '7.0.2');
+  assert.equal(undecidedConflicts(cleared).length, 1);
+  assert.throws(() => clearDecision(conflictState(), 'ts-jest>typescript'), /ts-jest>typescript is not decided/);
+  assert.throws(() => clearDecision(decided, 'jest>typescript'), /no version conflict "jest>typescript"/);
+});
+
+test('a force-latest decision writes legacy-peer-deps=true to the project .npmrc, keeping its other lines', async () => {
+  const forced = recordDecisions(conflictState(), { 'ts-jest>typescript': 'force-latest' });
+  await writeFile(path.join(rootDir, '.npmrc'), 'engine-strict=true\nlegacy-peer-deps=false\n');
+  assert.equal(await ensureLegacyPeerDeps(rootDir, forced), true);
+  assert.equal(await readFile(path.join(rootDir, '.npmrc'), 'utf8'), 'engine-strict=true\nlegacy-peer-deps=true\n');
+  assert.equal(await ensureLegacyPeerDeps(rootDir, forced), false);
+
+  await rm(path.join(rootDir, '.npmrc'));
+  await ensureLegacyPeerDeps(rootDir, forced);
+  assert.equal(await readFile(path.join(rootDir, '.npmrc'), 'utf8'), 'legacy-peer-deps=true\n');
+
+  await rm(path.join(rootDir, '.npmrc'));
+  assert.equal(await ensureLegacyPeerDeps(rootDir, recordDecisions(conflictState(), { 'ts-jest>typescript': 'peer-compatible' })), false);
+  await assert.rejects(readFile(path.join(rootDir, '.npmrc'), 'utf8'), { code: 'ENOENT' });
+});
+
+test('the force-latest option says it relaxes the peer checks in .npmrc', async () => {
+  const { view } = fakeRegistry(TEST_STACK, TEST_STACK_RANGES);
+  const { conflicts } = await checkProject({ facts: {}, targets: { [KERNEL]: ['ts-jest', 'typescript', 'jest'] }, view });
+  const force = conflicts[0].options.find((option) => option.id === 'force-latest');
+  assert.match(force.label, /legacy-peer-deps=true/);
+  assert.match(force.label, /\.npmrc/);
 });
