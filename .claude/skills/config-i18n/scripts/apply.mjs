@@ -15,7 +15,6 @@ import {
   normalizeLocale,
   readProjectAnswers,
   requireProjectAnswer,
-  validateAnswers,
   writeProjectAnswers,
 } from '../../utils/project-answers.mjs';
 import { loadSkillConfig } from '../../utils/resolve-skill-config.mjs';
@@ -203,15 +202,23 @@ function parseArgs(argv) {
   return { add: value };
 }
 
+export function resolveLocaleAnswers(locales, defaultLocale) {
+  if (!Array.isArray(locales)) throw new Error('locales must be a list');
+  const normalized = [...new Set(locales.map((locale) => normalizeLocale(locale)))];
+  const normalizedDefault = normalizeLocale(defaultLocale);
+  if (!normalized.includes(normalizedDefault)) {
+    throw new Error(`defaultLocale "${normalizedDefault}" is not in locales (${normalized.join(', ')})`);
+  }
+  return { locales: normalized, defaultLocale: normalizedDefault };
+}
+
 async function addLocaleToConfig(rootDir, input) {
   const locale = normalizeLocale(input);
   const answers = await readProjectAnswers(rootDir);
-  const current = Array.isArray(answers.locales) ? answers.locales : [];
-  if (current.includes(locale)) return;
-
-  const { answers: validated, errors, missing } = validateAnswers({ ...answers, locales: [...current, locale] });
-  if (!validated) throw new Error(`Cannot add locale: ${[...errors, ...missing.map((f) => `${f} is not set`)].join('; ')}`);
-  await writeProjectAnswers(rootDir, validated);
+  for (const field of ['displayName', 'locales', 'defaultLocale']) await requireProjectAnswer(rootDir, field);
+  const { locales } = resolveLocaleAnswers(answers.locales, answers.defaultLocale);
+  if (locales.includes(locale)) return;
+  await writeProjectAnswers(rootDir, { ...answers, locales: [...locales, locale] });
 }
 
 async function main() {
@@ -221,8 +228,10 @@ async function main() {
     const { add } = parseArgs(process.argv.slice(2));
     if (add) await addLocaleToConfig(rootDir, add);
 
-    const locales = await requireProjectAnswer(rootDir, 'locales');
-    const defaultLocale = await requireProjectAnswer(rootDir, 'defaultLocale');
+    const { locales, defaultLocale } = resolveLocaleAnswers(
+      await requireProjectAnswer(rootDir, 'locales'),
+      await requireProjectAnswer(rootDir, 'defaultLocale'),
+    );
     const displayName = await requireProjectAnswer(rootDir, 'displayName');
     const { defaults } = await loadSkillConfig(rootDir);
     const frontendDir = path.join(rootDir, defaults.frontendAppPath);

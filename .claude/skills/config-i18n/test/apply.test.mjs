@@ -9,6 +9,7 @@ import {
   patchNextConfig,
   renderLocalesModule,
   renderMessagesRegistry,
+  resolveLocaleAnswers,
 } from '../scripts/apply.mjs';
 
 const skillDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -141,7 +142,7 @@ test('kit message files have the same keys and cover every kernel error code', a
   for (const file of files) {
     const source = await fs.readFile(file, 'utf8');
     for (const match of source.matchAll(/'([A-Z][A-Z_]{3,})'/g)) codes.add(match[1]);
-    for (const match of source.matchAll(/code: '([a-z.-]+)'/g)) codes.add(toErrorKey(match[1]));
+    for (const match of source.matchAll(/['"`]([a-z][a-z-]*\.[a-z][a-z.-]*)['"`]/g)) codes.add(toErrorKey(match[1]));
   }
   assert.ok(codes.size > 20);
   for (const locale of [en, pt]) {
@@ -165,4 +166,14 @@ test('patchNextConfig wraps the export once', () => {
 test('patchNextConfig wraps an inline object export', () => {
   const out = patchNextConfig('export default { reactStrictMode: true };\n');
   assert.match(out, /export default withNextIntl\(\{ reactStrictMode: true \}\);/);
+});
+
+test('resolveLocaleAnswers normalizes, dedupes and validates', () => {
+  assert.deepEqual(resolveLocaleAnswers(['pt_br', 'EN', 'en'], 'pt-BR'), {
+    locales: ['pt-BR', 'en'],
+    defaultLocale: 'pt-BR',
+  });
+  assert.throws(() => resolveLocaleAnswers(['pt-BR'], 'en'), /defaultLocale "en" is not in locales/);
+  assert.throws(() => resolveLocaleAnswers(['pt-BR', 'x'], 'pt-BR'), /Invalid locale "x"/);
+  assert.throws(() => resolveLocaleAnswers('en', 'en'), /locales must be a list/);
 });
