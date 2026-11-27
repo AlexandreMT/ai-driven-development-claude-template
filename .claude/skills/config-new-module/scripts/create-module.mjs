@@ -7,6 +7,7 @@ import { resolveNamespace, resolveSkillPaths } from '../../utils/resolve-skill-c
 import { createSkillRunLogger } from '../../utils/skill-run-log.mjs';
 import { createSkillRunOps } from '../../utils/skill-run-ops.mjs';
 import { listLocaleFiles, setMessageIfMissing } from '../../utils/message-files.mjs';
+import { moduleTestDependencies } from './module-test-dependencies.mjs';
 import { addNavigationEntry, renderDashboardComponent, resolveMenuIcon, toMenuLabel } from './navigation.mjs';
 
 let activeRunOps = null;
@@ -291,8 +292,10 @@ async function main() {
     );
 
     let sharedScopeFromPackage = '';
+    let sharedDevDependencies = {};
     try {
       const sharedPkg = await readJson(sharedPackageJsonPath);
+      sharedDevDependencies = sharedPkg?.devDependencies ?? {};
       const sharedName = sharedPkg?.name;
       if (typeof sharedName === 'string' && sharedName.includes('/')) {
         sharedScopeFromPackage = sharedName.split('/')[0];
@@ -384,11 +387,8 @@ async function main() {
       dependencies: {
         [sharedDependency]: '*',
       },
-      devDependencies: {
-        '@types/jest': '^30.0.0',
-        jest: '^30.2.0',
-        'ts-jest': '^29.4.5',
-      },
+      // Same test stack, at the versions npm recorded for the kernel when the project was generated.
+      devDependencies: moduleTestDependencies(sharedDevDependencies),
     };
 
     const tsconfigJson = {

@@ -57,6 +57,7 @@ Generate a new module deterministically in three areas of the monorepo:
   - `build: tsc`
   - `test: jest --coverage`
   - `test:watch: jest --watchAll`
+- Dev dependencies: `@types/jest`, `jest`, `ts-jest` and `typescript` at the versions `packages/shared/package.json` declares (recorded by npm when the project was generated); run `npm install` after creating the module
 
 ## Source Rules
 
