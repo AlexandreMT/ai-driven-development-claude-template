@@ -1,4 +1,4 @@
-// Turbo resolves the workspace from `packageManager` and accepts only an exact version (`npm@10.9.3`).
+// Turbo resolves the workspace from `packageManager` and accepts only an exact version (`npm@<major>.<minor>.<patch>`).
 const EXACT_VERSION = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/;
 
 export function packageManagerField(pkg, installedNpmVersion) {

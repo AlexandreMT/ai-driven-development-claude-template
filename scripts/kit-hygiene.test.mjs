@@ -28,6 +28,38 @@ test('no previous-project or finance vocabulary in the kit', async () => {
   }
 });
 
+// R10: the kit never hard-codes a version; generated projects record what was resolved.
+const PINNED_PACKAGE = /(?:^|[\s'"`(\[,])(@?[a-z0-9][\w.-]*(?:\/[\w.-]+)?)@([~^]?\d[^\s'"`)\],]*)/gm; // e.g. prettier@^3.7.4
+const RANGE_LITERAL = /['"`][~^]\d+(?:\.\d+)*['"`]/; // e.g. '^30.2.0' written into a package.json
+const POSTGRES_TAG = /postgres:\d/;
+const isKitScript = (f) =>
+  /^\.claude\/skills\/[^/]+\/scripts\//.test(f) || /^\.claude\/skills\/utils\/[^/]+\.m?js$/.test(f) || (f.startsWith('scripts/') && f !== 'scripts/kit-hygiene.test.mjs');
+
+test('kit scripts pass no pinned versions to installs and write no version ranges', async () => {
+  const scripts = kitFiles(kitRoot).filter(isKitScript);
+  assert.ok(scripts.length > 10, 'kit scripts found');
+  for (const f of scripts) {
+    const text = await read(f);
+    const pinned = [...text.matchAll(PINNED_PACKAGE)].map((m) => `${m[1]}@${m[2]}`);
+    assert.deepEqual(pinned, [], `${f}: install with @latest or a bare name`);
+    assert.doesNotMatch(text, RANGE_LITERAL, f);
+    assert.doesNotMatch(text, POSTGRES_TAG, `${f}: resolve the Postgres image at generation time`);
+  }
+});
+
+test('asset package.json files declare no dependency versions', async () => {
+  const manifests = kitFiles(kitRoot).filter((f) => /^\.claude\/skills\/[^/]+\/assets\/(?:.*\/)?package\.json$/.test(f));
+  assert.ok(manifests.length > 0, 'asset package.json files found');
+  for (const f of manifests) {
+    const pkg = JSON.parse(await read(f));
+    for (const group of ['dependencies', 'devDependencies', 'peerDependencies', 'optionalDependencies']) {
+      for (const [name, range] of Object.entries(pkg[group] ?? {})) {
+        assert.equal(range, '*', `${f}: ${group}.${name} must not pin "${range}"`);
+      }
+    }
+  }
+});
+
 test('kit config holds no project answers', async () => {
   const d = JSON.parse(await read('.claude/skills/.env/skills.config.json')).defaults;
   for (const k of ['namespace', 'displayName', 'locales', 'defaultLocale', 'auth', 'theme']) assert.equal(k in d, false, k);
