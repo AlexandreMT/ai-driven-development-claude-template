@@ -1,4 +1,5 @@
 import { Global, Module } from '@nestjs/common';
+import { APP_GUARD } from '@nestjs/core';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { JwtModule } from '@nestjs/jwt';
 import { PassportModule } from '@nestjs/passport';
@@ -19,7 +20,7 @@ import { JwtGuard } from './auth/jwt.guard';
       }),
     }),
   ],
-  providers: [JwtStrategy, JwtGuard],
+  providers: [JwtStrategy, JwtGuard, { provide: APP_GUARD, useClass: JwtGuard }],
   exports: [JwtModule, JwtGuard],
 })
 export class SharedModule {}
