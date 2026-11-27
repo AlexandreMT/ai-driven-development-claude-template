@@ -6,7 +6,7 @@ import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { loadSkillConfig, resolveNamespace } from '../../utils/resolve-skill-config.mjs';
 import { requireProjectAnswer } from '../../utils/project-answers.mjs';
-import { buildEnvEntries } from './env-entries.mjs';
+import { buildEnvEntries, upsertEnvContent, KEEP_EXISTING_ENV_KEYS } from './env-entries.mjs';
 import { createSkillRunLogger } from '../../utils/skill-run-log.mjs';
 import { createSkillRunOps } from '../../utils/skill-run-ops.mjs';
 
@@ -766,32 +766,9 @@ async function ensureBackendApp({ rootDir, backendPath, backendName, backendPare
   return true;
 }
 
-function escapeRegExp(input) {
-  return input.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-}
-
-function upsertEnvContent(content, entries) {
-  const lines = content.split(/\r?\n/);
-  const outputLines = [...lines];
-
-  for (const [key, value] of Object.entries(entries)) {
-    const keyMatcher = new RegExp(`^\\s*${escapeRegExp(key)}\\s*=`);
-    const existingIndex = outputLines.findIndex((line) => keyMatcher.test(line));
-    const targetLine = `${key}=${value}`;
-
-    if (existingIndex >= 0) {
-      outputLines[existingIndex] = targetLine;
-    } else {
-      outputLines.push(targetLine);
-    }
-  }
-
-  return `${outputLines.join('\n').replace(/\n+$/g, '')}\n`;
-}
-
-async function upsertEnvFile(filePath, entries) {
+async function upsertEnvFile(filePath, entries, { keepExisting = [] } = {}) {
   const previous = (await pathExists(filePath)) ? await fs.readFile(filePath, 'utf8') : '';
-  const next = upsertEnvContent(previous, entries);
+  const next = upsertEnvContent(previous, entries, { keepExisting });
 
   if (previous === next) {
     return false;
@@ -837,7 +814,9 @@ async function writeEnvFiles({
   if (await upsertEnvFile(path.join(backendDir, '.env.example'), backendExampleEntries)) {
     changedFiles.push(path.join(backendPath, '.env.example'));
   }
-  if (await upsertEnvFile(path.join(backendDir, '.env'), backendEntries)) {
+  if (await upsertEnvFile(path.join(backendDir, '.env'), backendEntries, {
+      keepExisting: KEEP_EXISTING_ENV_KEYS,
+    })) {
     changedFiles.push(path.join(backendPath, '.env'));
   }
 
@@ -1167,6 +1146,8 @@ async function patchFrontendNextConfig({ rootDir, frontendPath }) {
 async function main() {
   // Always apply bootstrap to the current working directory where the user invokes the skill.
   const rootDir = process.cwd();
+  // Fail fast, before the run logger creates its log directory.
+  const auth = await requireProjectAnswer(rootDir, 'auth');
   const logger = await createSkillRunLogger({
     rootDir,
     skillName: 'config-project',
@@ -1182,7 +1163,6 @@ async function main() {
       logger,
       dryRun: false,
     });
-    const auth = await requireProjectAnswer(rootDir, 'auth');
     const skillConfig = await loadSkillConfig(rootDir);
 
     const {

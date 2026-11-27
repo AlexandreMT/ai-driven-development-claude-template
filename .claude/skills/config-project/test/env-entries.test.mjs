@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { buildEnvEntries } from '../scripts/env-entries.mjs';
+import { buildEnvEntries, upsertEnvContent, KEEP_EXISTING_ENV_KEYS } from '../scripts/env-entries.mjs';
 
 const base = { frontendPort: 3000, backendPort: 4000, frontendApiUrlEnvVar: 'NEXT_PUBLIC_API_URL', backendPortEnvVar: 'PORT' };
 
@@ -16,4 +16,16 @@ test('none writes no JWT_SECRET at all', () => {
   assert.equal('JWT_SECRET' in e.backend, false);
   assert.equal('JWT_SECRET' in e.backendExample, false);
   assert.equal(e.backend.DATABASE_URL, '"postgresql://docker:docker@localhost:5432/docker?schema=public"');
+});
+
+test('re-running keeps an existing JWT_SECRET but still refreshes other keys', () => {
+  const first = upsertEnvContent('', buildEnvEntries({ ...base, auth: 'jwt' }).backend, { keepExisting: KEEP_EXISTING_ENV_KEYS });
+  const secret = first.match(/^JWT_SECRET=.*$/m)[0];
+  const second = upsertEnvContent(
+    first.replace('PORT=4000', 'PORT=1'),
+    buildEnvEntries({ ...base, auth: 'jwt' }).backend,
+    { keepExisting: KEEP_EXISTING_ENV_KEYS },
+  );
+  assert.equal(second.match(/^JWT_SECRET=.*$/m)[0], secret);
+  assert.match(second, /^PORT=4000$/m);
 });

@@ -16,3 +16,26 @@ export function buildEnvEntries({ auth, frontendPort, backendPort, frontendApiUr
   }
   return { frontend, backend, backendExample };
 }
+
+export const KEEP_EXISTING_ENV_KEYS = ['JWT_SECRET'];
+
+function escapeRegExp(input) {
+  return input.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+export function upsertEnvContent(content, entries, { keepExisting = [] } = {}) {
+  const outputLines = content.split(/\r?\n/);
+
+  for (const [key, value] of Object.entries(entries)) {
+    const keyMatcher = new RegExp(`^\\s*${escapeRegExp(key)}\\s*=`);
+    const existingIndex = outputLines.findIndex((line) => keyMatcher.test(line));
+
+    if (existingIndex < 0) {
+      outputLines.push(`${key}=${value}`);
+    } else if (!keepExisting.includes(key)) {
+      outputLines[existingIndex] = `${key}=${value}`;
+    }
+  }
+
+  return `${outputLines.join('\n').replace(/\n+$/g, '')}\n`;
+}
