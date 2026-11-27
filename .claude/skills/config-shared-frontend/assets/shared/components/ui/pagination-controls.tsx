@@ -1,10 +1,12 @@
 import { Button } from '@/shared/components/ui/button';
 import { ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight } from 'lucide-react';
+import { useTranslations } from 'next-intl';
 
 type PaginationControlsProps = {
   page: number;
   totalPages: number;
   totalItems?: number;
+  /** Noun after the total ("Total: 12 tasks"); defaults to the plural-aware "items" message. */
   totalLabel?: string;
   onPageChange: (page: number) => void;
   disabled?: boolean;
@@ -37,12 +39,13 @@ export function PaginationControls({
   page,
   totalPages,
   totalItems,
-  totalLabel = 'itens',
+  totalLabel,
   onPageChange,
   disabled = false,
   siblingCount = 2,
   showSummary = true,
 }: PaginationControlsProps) {
+  const t = useTranslations();
   const safeTotalPages = Math.max(1, totalPages);
   const safePage = Math.min(Math.max(1, page), safeTotalPages);
   const isFirstPage = safePage <= 1;
@@ -57,12 +60,12 @@ export function PaginationControls({
     >
       {showSummary ? (
         <div className="text-xs text-muted-foreground">
-          <p>
-            Página {safePage} de {safeTotalPages}
-          </p>
+          <p>{t('components.paginationControls.summary', { page: safePage, totalPages: safeTotalPages })}</p>
           {typeof totalItems === 'number' ? (
             <p>
-              Total: {totalItems} {totalLabel}
+              {totalLabel
+                ? t('components.paginationControls.total', { count: totalItems, label: totalLabel })
+                : t('components.paginationControls.totalItems', { count: totalItems })}
             </p>
           ) : null}
         </div>
@@ -76,7 +79,7 @@ export function PaginationControls({
           className="px-2"
           onClick={() => onPageChange(1)}
           disabled={disabled || isFirstPage}
-          aria-label="Ir para a primeira página"
+          aria-label={t('components.paginationControls.first')}
         >
           <ChevronsLeft className="size-4" />
         </Button>
@@ -87,7 +90,7 @@ export function PaginationControls({
           className="px-2"
           onClick={() => onPageChange(safePage - 1)}
           disabled={disabled || isFirstPage}
-          aria-label="Ir para a página anterior"
+          aria-label={t('components.paginationControls.previous')}
         >
           <ChevronLeft className="size-4" />
         </Button>
@@ -101,7 +104,7 @@ export function PaginationControls({
             onClick={() => onPageChange(pageNumber)}
             disabled={disabled}
             aria-current={pageNumber === safePage ? 'page' : undefined}
-            aria-label={`Ir para a página ${pageNumber}`}
+            aria-label={t('components.paginationControls.page', { page: pageNumber })}
           >
             {pageNumber}
           </Button>
@@ -113,7 +116,7 @@ export function PaginationControls({
           className="px-2"
           onClick={() => onPageChange(safePage + 1)}
           disabled={disabled || isLastPage}
-          aria-label="Ir para a próxima página"
+          aria-label={t('components.paginationControls.next')}
         >
           <ChevronRight className="size-4" />
         </Button>
@@ -124,7 +127,7 @@ export function PaginationControls({
           className="px-2"
           onClick={() => onPageChange(safeTotalPages)}
           disabled={disabled || isLastPage}
-          aria-label="Ir para a última página"
+          aria-label={t('components.paginationControls.last')}
         >
           <ChevronsRight className="size-4" />
         </Button>

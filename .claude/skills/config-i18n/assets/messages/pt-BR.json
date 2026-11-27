@@ -9,6 +9,128 @@
     "loading": "Carregando...",
     "back": "Voltar"
   },
+  "landing": {
+    "signIn": "Entrar",
+    "badge": "Bem-vindo",
+    "title": "Construa mais rápido com uma base pronta",
+    "description": "Estrutura compartilhada, navegação e telas de exemplo já configuradas. Comece pelo dashboard ou siga para a tela de autenticação.",
+    "openDashboard": "Acessar o dashboard",
+    "goToSignIn": "Ir para autenticação"
+  },
+  "join": {
+    "title": "Autenticação",
+    "description": "Formulário de login em desenvolvimento.",
+    "goToDashboard": "Ir para o dashboard"
+  },
+  "dashboard": {
+    "title": "Dashboard",
+    "description": "Visão geral da aplicação.",
+    "metrics": {
+      "a": "Métrica A",
+      "b": "Métrica B",
+      "c": "Métrica C"
+    },
+    "period": {
+      "lastMonths": "{count, plural, one {Último mês} other {Últimos # meses}}"
+    },
+    "ranking": {
+      "limit": "{count, plural, one {# item} other {# itens}}"
+    }
+  },
+  "navigation": {
+    "sections": {
+      "main": "Navegação"
+    },
+    "items": {
+      "dashboard": "Dashboard"
+    }
+  },
+  "shell": {
+    "toggleSidebar": "Alternar menu lateral",
+    "defaultUserName": "Usuário",
+    "avatarAlt": "Avatar de {name}",
+    "profile": "Perfil",
+    "logout": "Sair"
+  },
+  "components": {
+    "appLogo": {
+      "label": "Logo de {name}"
+    },
+    "chart": {
+      "empty": "Nenhum dado disponível para exibir no gráfico.",
+      "bars": "Barras",
+      "line": "Linha"
+    },
+    "colorInput": {
+      "pick": "Selecionar cor"
+    },
+    "combobox": {
+      "placeholder": "Selecionar...",
+      "empty": "Nenhum item encontrado.",
+      "filter": "Filtrar..."
+    },
+    "dashboardCard": {
+      "refresh": "Atualizar {title}",
+      "loading": "Carregando {title}...",
+      "limitPlaceholder": "Qtd. itens"
+    },
+    "datePickerInput": {
+      "placeholder": "Selecionar data"
+    },
+    "deleteConfirmationDialog": {
+      "title": "Excluir registro",
+      "description": "Esta ação remove o registro selecionado de forma permanente.",
+      "confirmWord": "excluir",
+      "deleting": "Excluindo...",
+      "typeToConfirm": "Digite <strong>{word}</strong> para confirmar"
+    },
+    "dialog": {
+      "close": "Fechar"
+    },
+    "emptyDashboardState": {
+      "emptyTitle": "Dashboard vazio",
+      "moduleTitle": "Dashboard <highlight>{name}</highlight>",
+      "description": "Esta área está pronta para receber os widgets e indicadores da aplicação.",
+      "imageAlt": "Ilustração de dashboard vazio aguardando implementação"
+    },
+    "emptyListState": {
+      "imageAlt": "Ilustração de lista vazia"
+    },
+    "iconCombobox": {
+      "placeholder": "Selecionar ícone...",
+      "empty": "Nenhum ícone encontrado.",
+      "search": "Pesquisar ícone por nome...",
+      "clear": "Sem ícone"
+    },
+    "localeSwitcher": {
+      "label": "Idioma"
+    },
+    "orderableObjectList": {
+      "empty": "Nenhum item adicionado.",
+      "itemTitle": "Item {number}",
+      "moveUp": "Mover item para cima",
+      "moveUpShort": "Mover para cima",
+      "moveDown": "Mover item para baixo",
+      "moveDownShort": "Mover para baixo",
+      "remove": "Excluir item"
+    },
+    "paginationControls": {
+      "summary": "Página {page} de {totalPages}",
+      "totalItems": "{count, plural, one {Total: # item} other {Total: # itens}}",
+      "total": "Total: {count} {label}",
+      "first": "Ir para a primeira página",
+      "previous": "Ir para a página anterior",
+      "page": "Ir para a página {page}",
+      "next": "Ir para a próxima página",
+      "last": "Ir para a última página"
+    },
+    "readonlyTextField": {
+      "copy": "Copiar valor"
+    },
+    "sidebarMenu": {
+      "goHome": "Ir para o início"
+    }
+  },
   "errors": {
     "ALIAS_INVALID": "Alias inválido.",
     "DAY_OF_MONTH_OUT_OF_RANGE": "O dia está fora do intervalo do mês.",
@@ -58,7 +180,7 @@
     "RESULT_INSTANCE_NOT_NULL": "A instância deveria ser nula.",
     "RESULT_INSTANCE_NULL": "A instância não pode ser nula.",
     "RESULT_UNDEFINED": "O resultado está indefinido.",
-    "SHELL_CONTEXT_PROVIDER_REQUIRED": "useShellContext deve ser usado dentro de <ShellProvider>.",
+    "SHELL_CONTEXT_PROVIDER_REQUIRED": "useShellContext deve ser usado dentro de ShellProvider.",
     "SHORT_DESCRIPTION_TOO_LONG": "A descrição curta está muito longa.",
     "SHORT_DESCRIPTION_TOO_SHORT": "A descrição curta está muito curta.",
     "STRONG_PASSWORD_TOO_WEAK": "A senha é muito fraca.",

@@ -3,6 +3,7 @@
 import { useMemo, useState } from 'react';
 import { Check, ChevronsUpDown } from 'lucide-react';
 import { DynamicIcon, iconNames } from 'lucide-react/dynamic';
+import { useTranslations } from 'next-intl';
 import { Button } from '@/shared/components/ui/button';
 import { Input } from '@/shared/components/ui/input';
 import { Popover, PopoverContent, PopoverTrigger } from '@/shared/components/ui/popover';
@@ -38,14 +39,15 @@ export function IconCombobox({
   id,
   value,
   onChange,
-  placeholder = 'Selecionar ícone...',
-  emptyText = 'Nenhum ícone encontrado.',
-  searchPlaceholder = 'Pesquisar ícone por nome...',
-  clearLabel = 'Sem ícone',
+  placeholder,
+  emptyText,
+  searchPlaceholder,
+  clearLabel,
   maxResults = 120,
   disabled = false,
   className,
 }: IconComboboxProps) {
+  const t = useTranslations();
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState('');
   const normalizedSearch = normalizeSearchTerm(search);
@@ -81,7 +83,7 @@ export function IconCombobox({
         >
           <span className="flex min-w-0 items-center gap-2">
             {selectedIconName ? <DynamicIcon name={selectedIconName} className="size-4 shrink-0" /> : null}
-            <span className="truncate">{selectedIconName ? selectedIconName : value ? value : placeholder}</span>
+            <span className="truncate">{selectedIconName ? selectedIconName : value ? value : (placeholder ?? t('components.iconCombobox.placeholder'))}</span>
           </span>
           <ChevronsUpDown className="ml-2 size-4 shrink-0 opacity-60" />
         </Button>
@@ -90,7 +92,7 @@ export function IconCombobox({
         <Input
           value={search}
           onChange={(event) => setSearch(event.target.value)}
-          placeholder={searchPlaceholder}
+          placeholder={searchPlaceholder ?? t('components.iconCombobox.search')}
           className="mb-2"
           autoComplete="off"
         />
@@ -106,12 +108,12 @@ export function IconCombobox({
               !selectedIconName && !value && 'bg-accent',
             )}
           >
-            <span>{clearLabel}</span>
+            <span>{clearLabel ?? t('components.iconCombobox.clear')}</span>
             <Check className={cn('size-4', !selectedIconName && !value ? 'opacity-100' : 'opacity-0')} />
           </button>
 
           {filteredIcons.length === 0 ? (
-            <p className="px-2 py-3 text-sm text-muted-foreground">{emptyText}</p>
+            <p className="px-2 py-3 text-sm text-muted-foreground">{emptyText ?? t('components.iconCombobox.empty')}</p>
           ) : (
             filteredIcons.map((iconName) => {
               const isSelected = iconName === selectedIconName;

@@ -1,92 +1,58 @@
-import { errorMessagesEn } from './messages.en';
-import { errorMessagesPt } from './messages.pt';
-import type { ErrorMessageKey, ErrorMessages } from './messages.pt';
+import { DEFAULT_LOCALE, LOCALES, type AppLocale } from '@/i18n/locales';
+import { MESSAGES } from '@/i18n/messages';
+import { resolveLocale } from '@/i18n/resolve-locale';
 
-export type I18nLocale = 'pt' | 'en';
+/**
+ * Error messages outside React (form validators, context guards).
+ *
+ * Codes are looked up in `errors` of the message files (`messages/<locale>.json`).
+ * Components use next-intl (`useTranslations()` / `getTranslations()`) instead.
+ */
 export type MessageParams = Record<string, string | number>;
 
-const DEFAULT_LOCALE: I18nLocale = 'pt';
-
-const ERROR_MESSAGES_BY_LOCALE: Record<I18nLocale, ErrorMessages> = {
-  pt: errorMessagesPt,
-  en: errorMessagesEn,
-};
-
-let forcedLocale: I18nLocale | null = null;
+type ErrorDictionary = Record<string, string | undefined>;
 
 function isObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null;
 }
 
-function normalizeLocale(locale?: string | null): I18nLocale {
-  if (!locale) return DEFAULT_LOCALE;
-
-  const normalized = locale.toLowerCase();
-  if (normalized.startsWith('en')) return 'en';
-  if (normalized.startsWith('pt')) return 'pt';
-
-  return DEFAULT_LOCALE;
+/** `alias.invalid` → `ALIAS_INVALID`, the key under `errors` in the message files. */
+export function toErrorKey(code: string): string {
+  return code.replace(/[.-]/g, '_').toUpperCase();
 }
 
-export function setI18nLocale(locale: string): void {
-  forcedLocale = normalizeLocale(locale);
+function currentLocale(locale?: string): AppLocale {
+  const documentLocale = typeof document !== 'undefined' ? document.documentElement?.lang : undefined;
+  return resolveLocale(locale ?? (documentLocale || undefined), LOCALES, DEFAULT_LOCALE) as AppLocale;
 }
 
-export function clearI18nLocale(): void {
-  forcedLocale = null;
+function errorsFor(locale: AppLocale): ErrorDictionary {
+  return MESSAGES[locale].errors as ErrorDictionary;
 }
 
-export function getCurrentLocale(locale?: string): I18nLocale {
-  if (locale) return normalizeLocale(locale);
-  if (forcedLocale) return forcedLocale;
-
-  if (typeof document !== 'undefined' && typeof document.documentElement?.lang === 'string') {
-    return normalizeLocale(document.documentElement.lang);
-  }
-
-  if (typeof navigator !== 'undefined' && typeof navigator.language === 'string') {
-    return normalizeLocale(navigator.language);
-  }
-
-  return DEFAULT_LOCALE;
-}
-
-function interpolateMessage(template: string, params?: MessageParams): string {
+/** Replaces `{param}` placeholders; error messages use no plural or select syntax. */
+function formatMessage(template: string, params?: MessageParams): string {
   if (!params) return template;
 
-  return template.replace(/\{\{(\w+)\}\}/g, (_, key: string) => {
-    const value = params[key];
-    return value === undefined ? `{{${key}}}` : String(value);
+  return template.replace(/\{(\w+)\}/g, (placeholder, name: string) => {
+    const value = params[name];
+    return value === undefined ? placeholder : String(value);
   });
 }
 
-export function getMessage(
-  key: string | ErrorMessageKey,
-  options?: {
-    locale?: string;
-    params?: MessageParams;
-  },
-): string {
-  const locale = getCurrentLocale(options?.locale);
-  const dictionary = ERROR_MESSAGES_BY_LOCALE[locale] as Record<string, string>;
-  const message = dictionary[key];
+export function getMessage(code: string, options?: { locale?: string; params?: MessageParams }): string {
+  const errors = errorsFor(currentLocale(options?.locale));
+  const message = errors[toErrorKey(code)];
 
   if (message) {
-    return interpolateMessage(message, options?.params);
+    return formatMessage(message, options?.params);
   }
 
-  return interpolateMessage(dictionary.UNKNOWN_ERROR_CODE, { code: key });
+  return formatMessage(errors.UNKNOWN_ERROR_CODE ?? code, { code });
 }
 
-function translateKnownMessageOrKeepRaw(message: string, locale?: string): string {
-  const currentLocale = getCurrentLocale(locale);
-  const dictionary = ERROR_MESSAGES_BY_LOCALE[currentLocale] as Record<string, string>;
-
-  if (dictionary[message]) {
-    return dictionary[message];
-  }
-
-  return message;
+function translateKnownMessageOrKeepRaw(message: string, locale: AppLocale): string {
+  return errorsFor(locale)[toErrorKey(message)] ?? message;
 }
 
 function extractStringArray(value: unknown): string[] {
@@ -95,8 +61,7 @@ function extractStringArray(value: unknown): string[] {
 }
 
 export function getErrorMessage(error: unknown, options?: { locale?: string }): string {
-  const locale = getCurrentLocale(options?.locale);
-  const dictionary = ERROR_MESSAGES_BY_LOCALE[locale];
+  const locale = currentLocale(options?.locale);
 
   if (typeof error === 'string') {
     return translateKnownMessageOrKeepRaw(error, locale);
@@ -133,5 +98,5 @@ export function getErrorMessage(error: unknown, options?: { locale?: string }): 
     return translateKnownMessageOrKeepRaw(error.message, locale);
   }
 
-  return dictionary.DEFAULT_API_ERROR;
+  return errorsFor(locale).DEFAULT_API_ERROR ?? '';
 }

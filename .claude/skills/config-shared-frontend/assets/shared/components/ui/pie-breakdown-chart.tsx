@@ -1,6 +1,7 @@
 'use client';
 
 import type { ReactNode } from 'react';
+import { useLocale, useTranslations } from 'next-intl';
 import { Cell, Legend, Pie, PieChart, ResponsiveContainer, Tooltip } from 'recharts';
 import { cn } from '@/shared/lib/class-name.util';
 
@@ -33,30 +34,40 @@ const DEFAULT_COLORS = [
   '#F472B6',
 ];
 
-const DEFAULT_EMPTY_STATE = (
-  <div className="flex h-full items-center justify-center rounded-xl border border-dashed border-white/10 bg-white/[0.03] text-sm text-zinc-500">
-    Nenhum dado disponível para exibir no gráfico.
-  </div>
-);
+function ChartEmptyState() {
+  const t = useTranslations();
+
+  return (
+    <div className="flex h-full items-center justify-center rounded-xl border border-dashed border-white/10 bg-white/[0.03] text-sm text-zinc-500">
+      {t('components.chart.empty')}
+    </div>
+  );
+}
 
 export function PieBreakdownChart({
   data,
   height = 320,
   className,
-  emptyState = DEFAULT_EMPTY_STATE,
+  emptyState = <ChartEmptyState />,
   valueFormatter,
   showLegend = true,
   showPercentageInTooltip = false,
 }: PieBreakdownChartProps) {
+  const locale = useLocale();
   const formatValue = (value: number) => {
     if (valueFormatter) {
       return valueFormatter(value);
     }
 
-    return new Intl.NumberFormat('pt-BR').format(value);
+    return new Intl.NumberFormat(locale).format(value);
   };
 
   const totalValue = data.reduce((total, item) => total + item.value, 0);
+  const percentFormatter = new Intl.NumberFormat(locale, {
+    style: 'percent',
+    minimumFractionDigits: 1,
+    maximumFractionDigits: 1,
+  });
 
   if (data.length === 0) {
     return (
@@ -81,11 +92,11 @@ export function PieBreakdownChart({
               const numericValue = typeof value === 'number' ? value : typeof value === 'string' ? Number(value) : 0;
 
               const safeValue = Number.isFinite(numericValue) ? numericValue : 0;
-              const percentage = totalValue > 0 ? (safeValue / totalValue) * 100 : 0;
+              const share = totalValue > 0 ? safeValue / totalValue : 0;
 
               return [
                 showPercentageInTooltip
-                  ? `${formatValue(safeValue)} • ${percentage.toFixed(1).replace('.', ',')}%`
+                  ? `${formatValue(safeValue)} • ${percentFormatter.format(share)}`
                   : formatValue(safeValue),
                 String(name ?? item?.name ?? ''),
               ];

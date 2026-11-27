@@ -2,6 +2,7 @@
 
 import { Check, Copy } from 'lucide-react';
 import { useEffect, useState } from 'react';
+import { useTranslations } from 'next-intl';
 import { Button } from '@/shared/components/ui/button';
 import { cn } from '@/shared/lib/class-name.util';
 
@@ -20,8 +21,10 @@ export function ReadonlyTextField({
   className,
   copyable = false,
   copyValue,
-  copyLabel = 'Copiar valor',
+  copyLabel: copyLabelProp,
 }: ReadonlyTextFieldProps) {
+  const t = useTranslations();
+  const copyLabel = copyLabelProp ?? t('components.readonlyTextField.copy');
   const normalizedValue = value === undefined || value === null || value === '' ? '-' : String(value);
   const [copied, setCopied] = useState(false);
   const contentToCopy = copyValue ?? (value === undefined || value === null ? '' : String(value));

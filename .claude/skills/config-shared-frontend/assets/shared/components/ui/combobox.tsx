@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from 'react';
 import { Check, ChevronsUpDown } from 'lucide-react';
+import { useTranslations } from 'next-intl';
 import { Button } from '@/shared/components/ui/button';
 import { Input } from '@/shared/components/ui/input';
 import { Popover, PopoverContent, PopoverTrigger } from '@/shared/components/ui/popover';
@@ -24,9 +25,10 @@ export function Combobox({
   options,
   value,
   onChange,
-  placeholder = 'Selecionar...',
-  emptyText = 'Nenhum item encontrado.',
+  placeholder,
+  emptyText,
 }: ComboboxProps) {
+  const t = useTranslations();
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState('');
 
@@ -41,7 +43,7 @@ export function Combobox({
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
         <Button variant="outline" role="combobox" className="w-full justify-between">
-          {selected ? selected.label : placeholder}
+          {selected ? selected.label : (placeholder ?? t('components.combobox.placeholder'))}
           <ChevronsUpDown className="ml-2 size-4 shrink-0 opacity-60" />
         </Button>
       </PopoverTrigger>
@@ -49,12 +51,12 @@ export function Combobox({
         <Input
           value={search}
           onChange={(event) => setSearch(event.target.value)}
-          placeholder="Filtrar..."
+          placeholder={t('components.combobox.filter')}
           className="mb-2"
         />
         <div className="max-h-56 space-y-1 overflow-auto">
           {filtered.length === 0 ? (
-            <p className="px-2 py-3 text-sm text-muted-foreground">{emptyText}</p>
+            <p className="px-2 py-3 text-sm text-muted-foreground">{emptyText ?? t('components.combobox.empty')}</p>
           ) : (
             filtered.map((option) => (
               <button

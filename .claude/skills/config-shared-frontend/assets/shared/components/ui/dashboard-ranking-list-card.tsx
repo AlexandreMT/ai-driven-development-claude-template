@@ -1,6 +1,7 @@
 'use client';
 
 import { RefreshCcw } from 'lucide-react';
+import { useTranslations } from 'next-intl';
 import { Button } from '@/shared/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/shared/components/ui/card';
 import { Combobox } from '@/shared/components/ui/combobox';
@@ -17,17 +18,19 @@ type DashboardRankingListCardProps = {
   }>;
   error: string | null;
   isLoading: boolean;
-  selectedMonths: number;
   selectedLimitValue: string;
   setSelectedLimitValue: (value: string) => void;
   onRefresh: () => Promise<void>;
   accentClassName: string;
   amountClassName: string;
+  /** Options such as `DASHBOARD_RANKING_LIMIT_OPTIONS`; `labelKey` is a message with a `{count}` argument. */
   limitOptions: ReadonlyArray<{
     value: string;
-    label: string;
+    labelKey: string;
+    count: number;
   }>;
-  emptyLabel: string;
+  /** Shown when the list is empty, e.g. "No tasks for the selected period." */
+  emptyMessage: string;
   dateLabelPrefix?: string;
 };
 
@@ -37,16 +40,22 @@ export function DashboardRankingListCard({
   items,
   error,
   isLoading,
-  selectedMonths,
   selectedLimitValue,
   setSelectedLimitValue,
   onRefresh,
   accentClassName,
   amountClassName,
   limitOptions,
-  emptyLabel,
+  emptyMessage,
   dateLabelPrefix,
 }: DashboardRankingListCardProps) {
+  const t = useTranslations();
+  const refreshLabel = t('components.dashboardCard.refresh', { title });
+  const options = limitOptions.map((option) => ({
+    value: option.value,
+    label: t(option.labelKey, { count: option.count }),
+  }));
+
   return (
     <Card className="relative overflow-hidden border-white/10 bg-linear-to-br from-zinc-900 via-zinc-900/95 to-zinc-800/45 shadow-[inset_0_1px_0_rgba(255,255,255,0.07)]">
       <div className={cn('pointer-events-none absolute inset-0 opacity-90', accentClassName)} />
@@ -61,10 +70,10 @@ export function DashboardRankingListCard({
           <div className="flex items-center gap-2">
             <div className="min-w-[140px]">
               <Combobox
-                options={[...limitOptions]}
+                options={options}
                 value={selectedLimitValue}
                 onChange={setSelectedLimitValue}
-                placeholder="Qtd. itens"
+                placeholder={t('components.dashboardCard.limitPlaceholder')}
               />
             </div>
 
@@ -74,8 +83,8 @@ export function DashboardRankingListCard({
               size="icon"
               onClick={() => void onRefresh()}
               disabled={isLoading}
-              aria-label={`Atualizar ${title.toLowerCase()}`}
-              title={`Atualizar ${title.toLowerCase()}`}
+              aria-label={refreshLabel}
+              title={refreshLabel}
               className="border-white/10 bg-white/5 text-zinc-100 hover:bg-white/10"
             >
               <RefreshCcw className="size-4" />
@@ -95,13 +104,13 @@ export function DashboardRankingListCard({
           <div className="space-y-3">
             {isLoading ? (
               <div className="rounded-2xl border border-dashed border-white/10 bg-white/[0.03] px-4 py-8 text-center text-sm text-zinc-500">
-                Carregando {title.toLowerCase()}...
+                {t('components.dashboardCard.loading', { title })}
               </div>
             ) : null}
 
             {!isLoading && items.length === 0 ? (
               <div className="rounded-2xl border border-dashed border-white/10 bg-white/[0.03] px-4 py-8 text-center text-sm text-zinc-500">
-                Nenhum {emptyLabel} encontrado para os ultimos {selectedMonths} meses.
+                {emptyMessage}
               </div>
             ) : null}
 

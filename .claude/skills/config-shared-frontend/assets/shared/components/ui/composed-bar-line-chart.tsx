@@ -1,6 +1,7 @@
 'use client';
 
 import type { ReactNode } from 'react';
+import { useLocale, useTranslations } from 'next-intl';
 import { Bar, CartesianGrid, ComposedChart, Legend, Line, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { cn } from '@/shared/lib/class-name.util';
 
@@ -24,34 +25,40 @@ type ComposedBarLineChartProps<TData extends ChartDatum> = {
   valueFormatter?: (value: number, dataKey: string) => string;
 };
 
-const DEFAULT_EMPTY_STATE = (
-  <div className="flex h-full items-center justify-center rounded-xl border border-dashed border-white/10 bg-white/[0.03] text-sm text-zinc-500">
-    Nenhum dado disponível para exibir no gráfico.
-  </div>
-);
+function ChartEmptyState() {
+  const t = useTranslations();
+
+  return (
+    <div className="flex h-full items-center justify-center rounded-xl border border-dashed border-white/10 bg-white/[0.03] text-sm text-zinc-500">
+      {t('components.chart.empty')}
+    </div>
+  );
+}
 
 export function ComposedBarLineChart<TData extends ChartDatum>({
   data,
   xKey,
   barKey,
   lineKey,
-  barLabel = 'Barras',
-  lineLabel = 'Linha',
+  barLabel,
+  lineLabel,
   barColor = '#f97316',
   lineColor = '#22c55e',
   height = 320,
   className,
-  emptyState = DEFAULT_EMPTY_STATE,
+  emptyState = <ChartEmptyState />,
   xAxisTickFormatter,
   tooltipLabelFormatter,
   valueFormatter,
 }: ComposedBarLineChartProps<TData>) {
+  const t = useTranslations();
+  const locale = useLocale();
   const formatValue = (value: number, dataKey: string) => {
     if (valueFormatter) {
       return valueFormatter(value, dataKey);
     }
 
-    return new Intl.NumberFormat('pt-BR').format(value);
+    return new Intl.NumberFormat(locale).format(value);
   };
 
   if (data.length === 0) {
@@ -107,12 +114,12 @@ export function ComposedBarLineChart<TData extends ChartDatum>({
             height={32}
             wrapperStyle={{ fontSize: '12px', color: 'rgba(244,244,245,0.72)' }}
           />
-          <Bar dataKey={barKey as string} fill={barColor} name={barLabel} radius={[10, 10, 4, 4]} maxBarSize={40} />
+          <Bar dataKey={barKey as string} fill={barColor} name={barLabel ?? t('components.chart.bars')} radius={[10, 10, 4, 4]} maxBarSize={40} />
           <Line
             dataKey={lineKey as string}
             dot={{ r: 4, fill: lineColor, strokeWidth: 0 }}
             activeDot={{ r: 5, fill: lineColor, strokeWidth: 0 }}
-            name={lineLabel}
+            name={lineLabel ?? t('components.chart.line')}
             stroke={lineColor}
             strokeLinecap="round"
             strokeLinejoin="round"

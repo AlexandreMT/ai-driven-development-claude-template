@@ -1,4 +1,5 @@
 import Image from 'next/image';
+import { useTranslations } from 'next-intl';
 
 type EmptyListStateProps = {
   title: string;
@@ -6,13 +7,15 @@ type EmptyListStateProps = {
   imageAlt?: string;
 };
 
-export function EmptyListState({ title, subtitle, imageAlt = 'Ilustracao de lista vazia' }: EmptyListStateProps) {
+export function EmptyListState({ title, subtitle, imageAlt }: EmptyListStateProps) {
+  const t = useTranslations();
+
   return (
     <div className="flex flex-col items-center gap-3 text-center">
       <div className="w-full max-w-4xl">
         <Image
           src="/illustrations/empty-list-dark.svg"
-          alt={imageAlt}
+          alt={imageAlt ?? t('components.emptyListState.imageAlt')}
           width={1200}
           height={700}
           priority

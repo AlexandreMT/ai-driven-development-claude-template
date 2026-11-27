@@ -1,6 +1,7 @@
 'use client';
 
 import { RefreshCcw } from 'lucide-react';
+import { useLocale, useTranslations } from 'next-intl';
 import { Button } from '@/shared/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/shared/components/ui/card';
 import { PieBreakdownChart } from '@/shared/components/ui/pie-breakdown-chart';
@@ -17,9 +18,12 @@ type DashboardBreakdownCardProps = {
   }>;
   error: string | null;
   isLoading: boolean;
-  selectedMonths: number;
+  /** Shown when there is nothing to chart, e.g. "No data for the selected period." */
+  emptyMessage: string;
   onRefresh: () => Promise<void>;
   accentClassName: string;
+  /** Formats chart values; defaults to the current locale's number format. */
+  valueFormatter?: (value: number) => string;
 };
 
 export function DashboardBreakdownCard({
@@ -28,10 +32,16 @@ export function DashboardBreakdownCard({
   items,
   error,
   isLoading,
-  selectedMonths,
+  emptyMessage,
   onRefresh,
   accentClassName,
+  valueFormatter,
 }: DashboardBreakdownCardProps) {
+  const t = useTranslations();
+  const locale = useLocale();
+  const formatValue = valueFormatter ?? new Intl.NumberFormat(locale).format;
+  const refreshLabel = t('components.dashboardCard.refresh', { title });
+
   return (
     <Card className="relative overflow-hidden border-white/10 bg-linear-to-br from-zinc-900 via-zinc-900/95 to-zinc-800/45 shadow-[inset_0_1px_0_rgba(255,255,255,0.07)]">
       <div className={cn('pointer-events-none absolute inset-0 opacity-90', accentClassName)} />
@@ -49,8 +59,8 @@ export function DashboardBreakdownCard({
             size="icon"
             onClick={() => void onRefresh()}
             disabled={isLoading}
-            aria-label={`Atualizar ${title.toLowerCase()}`}
-            title={`Atualizar ${title.toLowerCase()}`}
+            aria-label={refreshLabel}
+            title={refreshLabel}
             className="border-white/10 bg-white/5 text-zinc-100 hover:bg-white/10"
           >
             <RefreshCcw className="size-4" />
@@ -75,19 +85,10 @@ export function DashboardBreakdownCard({
               }))}
               height={340}
               showLegend={false}
-              valueFormatter={(value) =>
-                new Intl.NumberFormat('pt-BR', {
-                  style: 'currency',
-                  currency: 'BRL',
-                  minimumFractionDigits: 2,
-                  maximumFractionDigits: 2,
-                }).format(value)
-              }
+              valueFormatter={formatValue}
               emptyState={
                 <div className="flex h-full items-center justify-center rounded-2xl border border-dashed border-white/10 bg-white/[0.03] px-6 text-sm text-zinc-500">
-                  {isLoading
-                    ? `Carregando ${title.toLowerCase()}...`
-                    : `Nenhum dado disponivel para os ultimos ${selectedMonths} meses.`}
+                  {isLoading ? t('components.dashboardCard.loading', { title }) : emptyMessage}
                 </div>
               }
             />

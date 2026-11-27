@@ -2,8 +2,8 @@
 
 import * as React from 'react';
 import { format, parseISO } from 'date-fns';
-import { ptBR } from 'date-fns/locale';
 import { CalendarDays } from 'lucide-react';
+import { useLocale, useTranslations } from 'next-intl';
 import { Button } from '@/shared/components/ui/button';
 import { Calendar } from '@/shared/components/ui/calendar';
 import { Popover, PopoverContent, PopoverTrigger } from '@/shared/components/ui/popover';
@@ -39,10 +39,12 @@ export function DatePickerInput({
   id,
   value,
   onChange,
-  placeholder = 'Selecionar data',
+  placeholder,
   disabled = false,
   className,
 }: DatePickerInputProps) {
+  const t = useTranslations();
+  const locale = useLocale();
   const [open, setOpen] = React.useState(false);
   const selectedDate = React.useMemo(() => parseDateOnly(value), [value]);
 
@@ -60,7 +62,9 @@ export function DatePickerInput({
             className,
           )}
         >
-          <span>{selectedDate ? format(selectedDate, 'dd/MM/yyyy', { locale: ptBR }) : placeholder}</span>
+          <span>{selectedDate
+              ? new Intl.DateTimeFormat(locale).format(selectedDate)
+              : (placeholder ?? t('components.datePickerInput.placeholder'))}</span>
           <CalendarDays className="size-4 shrink-0 opacity-70" />
         </Button>
       </PopoverTrigger>

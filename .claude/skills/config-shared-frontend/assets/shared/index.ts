@@ -21,6 +21,7 @@ export * from './components/ui/form-error-message';
 export * from './components/ui/icon-combobox';
 export * from './components/ui/input';
 export * from './components/ui/label';
+export * from './components/ui/locale-switcher.component';
 export * from './components/ui/lucide-icon-by-key';
 export * from './components/ui/mini-form-card';
 export * from './components/ui/metric-card';

@@ -1,6 +1,7 @@
 'use client';
 import { useId, useState } from 'react';
 import type { ReactNode } from 'react';
+import { useTranslations } from 'next-intl';
 import { Button } from '@/shared/components/ui/button';
 import { Dialog } from '@/shared/components/ui/dialog';
 import { FormErrorMessage } from '@/shared/components/ui/form-error-message';
@@ -29,18 +30,20 @@ export function DeleteConfirmationDialog({
   open,
   onOpenChange,
   onConfirm,
-  title = 'Excluir registro',
-  description = 'Esta ação remove o registro selecionado de forma permanente.',
+  title,
+  description,
   itemLabel,
   itemValue,
-  confirmWord = 'excluir',
-  confirmLabel = 'Excluir',
-  cancelLabel = 'Cancelar',
+  confirmWord: confirmWordProp,
+  confirmLabel,
+  cancelLabel,
   isConfirming = false,
   confirmDisabled = false,
   confirmDisabledMessage,
   children,
 }: DeleteConfirmationDialogProps) {
+  const t = useTranslations();
+  const confirmWord = confirmWordProp ?? t('components.deleteConfirmationDialog.confirmWord');
   const [confirmationText, setConfirmationText] = useState('');
   const confirmationInputId = useId();
   const normalizedConfirmation = confirmationText.trim().toLowerCase();
@@ -59,12 +62,12 @@ export function DeleteConfirmationDialog({
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
       <StandardDialogContent
-        title={title}
-        description={description}
+        title={title ?? t('components.deleteConfirmationDialog.title')}
+        description={description ?? t('components.deleteConfirmationDialog.description')}
         footer={
           <>
             <Button type="button" variant="secondary" onClick={() => handleOpenChange(false)}>
-              {cancelLabel}
+              {cancelLabel ?? t('common.cancel')}
             </Button>
             <Button
               type="button"
@@ -72,7 +75,7 @@ export function DeleteConfirmationDialog({
               onClick={onConfirm}
               disabled={!canConfirm}
             >
-              {isConfirming ? 'Excluindo...' : confirmLabel}
+              {isConfirming ? t('components.deleteConfirmationDialog.deleting') : (confirmLabel ?? t('common.delete'))}
             </Button>
           </>
         }
@@ -87,7 +90,10 @@ export function DeleteConfirmationDialog({
 
         <div className="space-y-2">
           <Label htmlFor={confirmationInputId}>
-            Digite <span className="font-bold">{confirmWord}</span> para confirmar
+            {t.rich('components.deleteConfirmationDialog.typeToConfirm', {
+              word: confirmWord,
+              strong: (chunks) => <span className="font-bold">{chunks}</span>,
+            })}
           </Label>
           <Input
             id={confirmationInputId}

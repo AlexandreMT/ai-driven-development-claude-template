@@ -2,18 +2,28 @@
 
 import * as React from 'react';
 import { DayPicker } from 'react-day-picker';
-import { ptBR } from 'date-fns/locale';
+import { useLocale } from 'next-intl';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { cn } from '@/shared/lib/class-name.util';
 import 'react-day-picker/dist/style.css';
 
 export type CalendarProps = React.ComponentProps<typeof DayPicker>;
 
-export function Calendar({ className, classNames, showOutsideDays = true, locale = ptBR, ...props }: CalendarProps) {
+/**
+ * Month and weekday names follow the current app locale through `Intl`, so any
+ * language works without a date-fns locale. Pass `formatters` or `locale` to override.
+ */
+export function Calendar({ className, classNames, showOutsideDays = true, formatters, ...props }: CalendarProps) {
+  const appLocale = useLocale();
+
   return (
     <DayPicker
       showOutsideDays={showOutsideDays}
-      locale={locale}
+      formatters={{
+        formatCaption: (month) => new Intl.DateTimeFormat(appLocale, { month: 'long', year: 'numeric' }).format(month),
+        formatWeekdayName: (weekday) => new Intl.DateTimeFormat(appLocale, { weekday: 'narrow' }).format(weekday),
+        ...formatters,
+      }}
       className={cn('p-3', className)}
       classNames={{
         months: 'flex flex-col gap-4 sm:flex-row',

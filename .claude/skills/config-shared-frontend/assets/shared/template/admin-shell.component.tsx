@@ -2,6 +2,7 @@
 
 import { useState, type ReactNode } from 'react';
 import { useRouter } from 'next/navigation';
+import { useTranslations } from 'next-intl';
 import { ChevronDown, LogOut, Menu, UserRound } from 'lucide-react';
 import { Button } from '@/shared/components/ui/button';
 import {
@@ -10,6 +11,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from '@/shared/components/ui/dropdown-menu';
+import { LocaleSwitcher } from '@/shared/components/ui/locale-switcher.component';
 import { Sheet, SheetContent } from '@/shared/components/ui/sheet';
 import { Separator } from '@/shared/components/ui/separator';
 import { useShell } from '@/shared/hooks/shell.hook';
@@ -33,13 +35,15 @@ export function AdminShell({
   sidebar,
   children,
   logoHref = '/dashboard',
-  userName = 'Usuario',
-  userEmail = 'usuario@aplicacao.local',
+  userName: userNameProp,
+  userEmail = 'user@example.com',
   userAvatarUrl,
   profileHref = '/join/profile',
   onLogout,
 }: AdminShellProps) {
   const router = useRouter();
+  const t = useTranslations();
+  const userName = userNameProp ?? t('shell.defaultUserName');
   const { isSidebarOpen, isMobile, setSidebarOpen, toggleSidebar } = useShell();
   const collapsed = !isMobile && !isSidebarOpen;
   const [failedAvatarUrl, setFailedAvatarUrl] = useState<string | null>(null);
@@ -78,19 +82,20 @@ export function AdminShell({
           <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_100%_100%,rgba(245,158,11,0.06),transparent_38%),radial-gradient(circle_at_0%_0%,rgba(255,255,255,0.03),transparent_28%),linear-gradient(180deg,rgba(255,255,255,0.015),transparent_18%)]" />
           <header className="sticky top-0 z-30 flex h-16 items-center justify-between border-b border-white/8 bg-black/35 px-4 backdrop-blur-xl md:px-6">
             <div className="flex min-w-0 items-center gap-3">
-              <Button variant="ghost" size="icon" onClick={toggleSidebar} aria-label="Alternar menu lateral">
+              <Button variant="ghost" size="icon" onClick={toggleSidebar} aria-label={t('shell.toggleSidebar')}>
                 <Menu className="size-5" />
               </Button>
             </div>
 
             <div className="flex items-center gap-2">
+              <LocaleSwitcher />
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
                   <Button variant="ghost" className="h-auto gap-2 px-2.5 py-1.5">
                     {resolvedAvatarUrl ? (
                       <Image
                         src={resolvedAvatarUrl}
-                        alt={`Avatar de ${userName}`}
+                        alt={t('shell.avatarAlt', { name: userName })}
                         className="size-8 rounded-full border border-border object-cover"
                         onError={() => setFailedAvatarUrl(userAvatarUrl ?? null)}
                         width={32}
@@ -117,11 +122,11 @@ export function AdminShell({
                   <Separator className="my-1" />
                   <DropdownMenuItem onSelect={() => router.push(profileHref)}>
                     <UserRound className="mr-2 size-4" />
-                    Perfil
+                    {t('shell.profile')}
                   </DropdownMenuItem>
                   <DropdownMenuItem onSelect={onLogout} className="text-red-500 focus:bg-red-500/10 focus:text-red-400">
                     <LogOut className="mr-2 size-4" />
-                    Sair
+                    {t('shell.logout')}
                   </DropdownMenuItem>
                 </DropdownMenuContent>
               </DropdownMenu>

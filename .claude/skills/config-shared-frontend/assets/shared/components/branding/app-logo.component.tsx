@@ -1,8 +1,9 @@
 import { Boxes, type LucideIcon } from 'lucide-react';
+import { useTranslations } from 'next-intl';
 import { cn } from '@/shared/lib/class-name.util';
 
 // ── Configuration ─────────────────────────────────────────────────────────────
-// Replace APP_NAME with your app name and MarkIcon with the icon you want.
+// APP_NAME is written from the project display name; replace MarkIcon with the icon you want.
 const APP_NAME = 'App';
 const MarkIcon: LucideIcon = Boxes;
 
@@ -32,7 +33,7 @@ const gapClasses: Record<LogoSize, string> = {
   lg: 'gap-3',
 };
 
-// ── Tipos ─────────────────────────────────────────────────────────────────────
+// ── Types ─────────────────────────────────────────────────────────────────────
 
 type AppLogoMarkProps = {
   size?: LogoSize;
@@ -56,9 +57,11 @@ type AppLogoProps = {
   priority?: boolean;
 };
 
-// ── Componentes ───────────────────────────────────────────────────────────────
+// ── Components ───────────────────────────────────────────────────────────────
 
 export function AppLogoMark({ size = 'md', className }: AppLogoMarkProps) {
+  const t = useTranslations();
+
   return (
     <span
       className={cn(
@@ -66,7 +69,7 @@ export function AppLogoMark({ size = 'md', className }: AppLogoMarkProps) {
         markSizeClasses[size],
         className,
       )}
-      aria-label={`${APP_NAME} logo`}
+      aria-label={t('components.appLogo.label', { name: APP_NAME })}
       role="img"
     >
       <MarkIcon className={iconSizeClasses[size]} strokeWidth={1.5} aria-hidden />

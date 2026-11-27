@@ -1,3 +1,4 @@
+import { useTranslations } from 'next-intl';
 import { Input } from '@/shared/components/ui/input';
 import { cn } from '@/shared/lib/class-name.util';
 
@@ -39,6 +40,7 @@ function normalizeToPickerValue(value?: string): string {
 }
 
 export function ColorInput({ id, value, onChange, disabled, placeholder = '#22C55E', className }: ColorInputProps) {
+  const t = useTranslations();
   const pickerValue = normalizeToPickerValue(value);
 
   return (
@@ -51,7 +53,7 @@ export function ColorInput({ id, value, onChange, disabled, placeholder = '#22C5
           disabled={disabled}
           className="absolute inset-0 h-full w-full cursor-pointer opacity-0 disabled:cursor-not-allowed"
           onChange={(event) => onChange(event.target.value.toUpperCase())}
-          aria-label="Selecionar cor"
+          aria-label={t('components.colorInput.pick')}
         />
       </div>
 

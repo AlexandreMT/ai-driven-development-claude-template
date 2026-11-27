@@ -1,5 +1,6 @@
 'use client';
 import { Circle } from 'lucide-react';
+import { useTranslations } from 'next-intl';
 import { AppLogo } from '@/shared/components/branding/app-logo.component';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/shared/components/ui/tooltip';
 import { usePathname } from 'next/navigation';
@@ -11,8 +12,8 @@ type SidebarIcon = ComponentType<{ className?: string }>;
 
 export type SidebarMenuItem = {
   id: string;
-  label: string;
-  shortLabel?: string;
+  /** Message key of the item label, e.g. `navigation.items.dashboard`. */
+  labelKey: string;
   href: string;
   icon?: SidebarIcon;
   match?: 'exact' | 'prefix';
@@ -21,7 +22,8 @@ export type SidebarMenuItem = {
 
 export type SidebarMenuSection = {
   id: string;
-  label?: string;
+  /** Message key of the section heading, e.g. `navigation.sections.main`. */
+  labelKey?: string;
   items: SidebarMenuItem[];
 };
 
@@ -70,16 +72,18 @@ function SidebarItemLink({
   collapsed: boolean;
   onNavigate?: () => void;
 }) {
+  const t = useTranslations();
   const Icon = item.icon ?? Circle;
+  const label = t(item.labelKey);
   const link = (
     <Link
       href={item.href}
-      aria-label={collapsed ? item.label : undefined}
+      aria-label={collapsed ? label : undefined}
       onClick={onNavigate}
       className={joinClassNames([ITEM_BASE_CLASS, collapsed && COLLAPSED_CLASS, active && ACTIVE_CLASS])}
     >
       <Icon className="size-4 shrink-0" />
-      <span className={joinClassNames(['truncate', collapsed && 'sr-only'])}>{item.label}</span>
+      <span className={joinClassNames(['truncate', collapsed && 'sr-only'])}>{label}</span>
     </Link>
   );
 
@@ -91,7 +95,7 @@ function SidebarItemLink({
     <Tooltip>
       <TooltipTrigger asChild>{link}</TooltipTrigger>
       <TooltipContent side="right" sideOffset={8}>
-        {item.label}
+        {label}
       </TooltipContent>
     </Tooltip>
   );
@@ -106,13 +110,15 @@ function MenuSections({
   pathname: string;
   isCollapsed: boolean;
 }) {
+  const t = useTranslations();
+
   return (
     <div className="space-y-4">
       {sections.map((section) => (
         <div key={section.id}>
-          {section.label && !isCollapsed ? (
+          {section.labelKey && !isCollapsed ? (
             <p className="px-3 pb-2 text-[11px] font-semibold uppercase tracking-[0.08em] text-zinc-500">
-              {section.label}
+              {t(section.labelKey)}
             </p>
           ) : null}
 
@@ -144,13 +150,14 @@ export function SidebarMenu({ mainItem, sections, collapsed, homeHref = '/' }: S
   const pathname = usePathname();
   const { isMobile, isSidebarOpen } = useShell();
   const isCollapsed = collapsed ?? (!isMobile && !isSidebarOpen);
+  const t = useTranslations();
 
   return (
     <TooltipProvider>
       <nav className="flex min-h-full flex-col px-2 pb-4">
         <Link
           href={homeHref}
-          aria-label="Ir para o início"
+          aria-label={t('components.sidebarMenu.goHome')}
           className={joinClassNames([
             MENU_HEADER_HEIGHT_CLASS,
             'mb-3 flex shrink-0 items-center border-b border-white/8',

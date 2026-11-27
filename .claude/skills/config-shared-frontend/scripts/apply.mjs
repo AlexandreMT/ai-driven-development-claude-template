@@ -1,8 +1,9 @@
 #!/usr/bin/env node
 import fs from 'node:fs'
 import path from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 import { execSync } from 'node:child_process'
+import { requireProjectAnswer } from '../../utils/project-answers.mjs'
 
 const root = process.cwd()
 const skillDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
@@ -97,59 +98,24 @@ function getPkgName(frontendDir) {
   return pkg.name
 }
 
-function toAppName(packageName) {
-  const raw = packageName.includes('/') ? packageName.split('/').pop() : packageName
-  return raw
-    .split(/[-_]/g)
-    .filter(Boolean)
-    .map((chunk) => chunk[0].toUpperCase() + chunk.slice(1))
-    .join('')
+// The display name comes from the /new-project answers. JSON.stringify keeps
+// quotes and accents valid inside the TypeScript string literal.
+export function renderAppName(source, displayName) {
+  return source.replace(/const APP_NAME = [^\n]*;/, () => `const APP_NAME = ${JSON.stringify(displayName)};`)
 }
 
-function patchAppLogo(sharedDir, appName) {
+function patchAppLogo(sharedDir, displayName) {
   const logoPath = path.join(sharedDir, 'components', 'branding', 'app-logo.component.tsx')
-  let content = fs.readFileSync(logoPath, 'utf8')
-  content = content.replace(/const APP_NAME = '.*?';/, `const APP_NAME = '${appName}';`)
-  fs.writeFileSync(logoPath, content, 'utf8')
-}
-
-// The app is dark-only: the root layout needs the `dark` class on <html> so the
-// dark theme and the `dark:` variant are always active. Idempotent.
-function patchRootLayoutDark(appDir) {
-  const layoutPath = path.join(appDir, 'layout.tsx')
-  if (!fs.existsSync(layoutPath)) return false
-
-  const content = fs.readFileSync(layoutPath, 'utf8')
-
-  // Find the opening <html ...> tag.
-  const htmlMatch = content.match(/<html\b[^>]*>/)
-  if (!htmlMatch) return false
-
-  const htmlTag = htmlMatch[0]
-  // Already dark? Leave it alone.
-  if (/\bdark\b/.test(htmlTag)) return false
-
-  let patchedTag
-  if (/className=\{`/.test(htmlTag)) {
-    // className={`...`}  → insert `dark ` right after the opening backtick
-    patchedTag = htmlTag.replace(/className=\{`/, 'className={`dark ')
-  } else if (/className=("|')/.test(htmlTag)) {
-    // className="..." | '...'  → insert `dark ` right after the opening quote
-    patchedTag = htmlTag.replace(/className=("|')/, 'className=$1dark ')
-  } else {
-    // no className  → add className="dark"
-    patchedTag = htmlTag.replace(/<html\b/, '<html className="dark"')
-  }
-
-  fs.writeFileSync(layoutPath, content.replace(htmlTag, patchedTag), 'utf8')
-  return true
+  fs.writeFileSync(logoPath, renderAppName(fs.readFileSync(logoPath, 'utf8'), displayName), 'utf8')
 }
 
 function run(command) {
   execSync(command, { stdio: 'inherit', cwd: root })
 }
 
-function main() {
+async function main() {
+  // Read every answer before touching the project, so a missing one changes nothing.
+  const displayName = await requireProjectAnswer(root, 'displayName')
   const frontendDir = resolveFrontendDir()
   const srcDir = resolveSrcRoot(frontendDir)
   const appDir = path.join(srcDir, 'app')
@@ -157,30 +123,30 @@ function main() {
   const publicDir = path.join(frontendDir, 'public')
 
   const frontendPkg = getPkgName(frontendDir)
-  const appName = toAppName(frontendPkg)
   const assets = path.join(skillDir, 'assets')
 
   console.log(`→ Applying config-shared-frontend to ${path.relative(root, frontendDir)} (package: ${frontendPkg})`)
 
   run(
-    `npm install lucide-react clsx tailwind-merge class-variance-authority radix-ui react-hook-form react-day-picker date-fns recharts sonner @radix-ui/react-checkbox @radix-ui/react-dialog @radix-ui/react-dropdown-menu @radix-ui/react-label @radix-ui/react-popover @radix-ui/react-radio-group @radix-ui/react-separator @radix-ui/react-slot @radix-ui/react-tabs --workspace ${frontendPkg}`,
+    `npm install next-intl lucide-react clsx tailwind-merge class-variance-authority radix-ui react-hook-form react-day-picker date-fns recharts sonner @radix-ui/react-checkbox @radix-ui/react-dialog @radix-ui/react-dropdown-menu @radix-ui/react-label @radix-ui/react-popover @radix-ui/react-radio-group @radix-ui/react-separator @radix-ui/react-slot @radix-ui/react-tabs --workspace ${frontendPkg}`,
   )
 
   // shared/ — presentation and utilities only. Navigation does NOT live here:
   // routes are application state and live in the (private) layout.
   copyDirContent(path.join(assets, 'shared'), sharedDir)
-  patchAppLogo(sharedDir, appName)
+  patchAppLogo(sharedDir, displayName)
 
   // public/ — static assets served from the root (e.g. illustrations used by
   // shared components such as empty-dashboard-state). Copies the whole tree.
   const publicAssets = path.join(assets, 'public')
   if (fs.existsSync(publicAssets)) copyDirContent(publicAssets, publicDir)
 
-  // Dark-only design system: writes globals.css with every dark-theme token
-  // (shared components use bg-card, text-muted-foreground, etc.) and ensures the
-  // `dark` class on the root layout's <html>.
+  // Design-system tokens (shared components use bg-card, text-muted-foreground, etc.).
   copyTemplate(path.join(assets, 'app', 'globals.template.css'), path.join(appDir, 'globals.css'))
-  patchRootLayoutDark(appDir)
+
+  // Root layout: <html lang> from next-intl, the theme class from config-theme
+  // (`@/app/theme`) and NextIntlClientProvider around the app.
+  copyTemplate(path.join(assets, 'app', 'layout.template.tsx'), path.join(appDir, 'layout.tsx'))
 
   // Next.js routes — landing (root), join (public) and open dashboard (private).
   copyTemplate(path.join(assets, 'app', 'page.template.tsx'), path.join(appDir, 'page.tsx'))
@@ -204,4 +170,9 @@ function main() {
   run('npm run format')
 }
 
-main()
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  main().catch((error) => {
+    console.error(`[config-shared-frontend] ${error.message}`)
+    process.exit(1)
+  })
+}

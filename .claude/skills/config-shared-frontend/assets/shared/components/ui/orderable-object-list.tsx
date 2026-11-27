@@ -2,6 +2,7 @@
 
 import type { ReactNode } from 'react';
 import { ArrowDown, ArrowUp, Trash2 } from 'lucide-react';
+import { useTranslations } from 'next-intl';
 import { Button } from '@/shared/components/ui/button';
 import { cn } from '@/shared/lib/class-name.util';
 
@@ -70,6 +71,8 @@ export function OrderableObjectList<TItem>({
   itemClassName,
   labels,
 }: OrderableObjectListProps<TItem>) {
+  const t = useTranslations();
+
   function handleMoveUp(index: number) {
     if (disabled || index <= 0) {
       return;
@@ -105,7 +108,7 @@ export function OrderableObjectList<TItem>({
           className,
         )}
       >
-        {emptyState ?? 'Nenhum item adicionado.'}
+        {emptyState ?? t('components.orderableObjectList.empty')}
       </div>
     );
   }
@@ -120,7 +123,7 @@ export function OrderableObjectList<TItem>({
         };
 
         const itemKey = getItemKey?.(item, index) ?? String(index);
-        const itemTitle = getItemTitle?.(params) ?? `Item ${index + 1}`;
+        const itemTitle = getItemTitle?.(params) ?? t('components.orderableObjectList.itemTitle', { number: index + 1 });
 
         return (
           <div key={itemKey} className={cn('rounded-lg border border-border p-4', itemClassName)}>
@@ -131,8 +134,8 @@ export function OrderableObjectList<TItem>({
                   type="button"
                   variant="outline"
                   size="icon"
-                  aria-label={labels?.moveUp ?? 'Mover item para cima'}
-                  title={labels?.moveUp ?? 'Mover para cima'}
+                  aria-label={labels?.moveUp ?? t('components.orderableObjectList.moveUp')}
+                  title={labels?.moveUp ?? t('components.orderableObjectList.moveUpShort')}
                   disabled={disabled || index === 0}
                   onClick={() => handleMoveUp(index)}
                 >
@@ -142,8 +145,8 @@ export function OrderableObjectList<TItem>({
                   type="button"
                   variant="outline"
                   size="icon"
-                  aria-label={labels?.moveDown ?? 'Mover item para baixo'}
-                  title={labels?.moveDown ?? 'Mover para baixo'}
+                  aria-label={labels?.moveDown ?? t('components.orderableObjectList.moveDown')}
+                  title={labels?.moveDown ?? t('components.orderableObjectList.moveDownShort')}
                   disabled={disabled || index === items.length - 1}
                   onClick={() => handleMoveDown(index)}
                 >
@@ -153,8 +156,8 @@ export function OrderableObjectList<TItem>({
                   type="button"
                   variant="outline"
                   size="icon"
-                  aria-label={labels?.remove ?? 'Excluir item'}
-                  title={labels?.remove ?? 'Excluir'}
+                  aria-label={labels?.remove ?? t('components.orderableObjectList.remove')}
+                  title={labels?.remove ?? t('common.delete')}
                   disabled={disabled}
                   onClick={() => handleRemove(index)}
                 >

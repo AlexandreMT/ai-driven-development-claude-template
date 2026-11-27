@@ -9,6 +9,128 @@
     "loading": "Loading...",
     "back": "Back"
   },
+  "landing": {
+    "signIn": "Sign in",
+    "badge": "Welcome",
+    "title": "Build faster on a ready-made foundation",
+    "description": "Shared structure, navigation and example screens are already set up. Start with the dashboard or go to the sign-in screen.",
+    "openDashboard": "Open the dashboard",
+    "goToSignIn": "Go to sign-in"
+  },
+  "join": {
+    "title": "Sign in",
+    "description": "The sign-in form is under construction.",
+    "goToDashboard": "Go to the dashboard"
+  },
+  "dashboard": {
+    "title": "Dashboard",
+    "description": "Application overview.",
+    "metrics": {
+      "a": "Metric A",
+      "b": "Metric B",
+      "c": "Metric C"
+    },
+    "period": {
+      "lastMonths": "{count, plural, one {Last month} other {Last # months}}"
+    },
+    "ranking": {
+      "limit": "{count, plural, one {# item} other {# items}}"
+    }
+  },
+  "navigation": {
+    "sections": {
+      "main": "Navigation"
+    },
+    "items": {
+      "dashboard": "Dashboard"
+    }
+  },
+  "shell": {
+    "toggleSidebar": "Toggle side menu",
+    "defaultUserName": "User",
+    "avatarAlt": "Avatar of {name}",
+    "profile": "Profile",
+    "logout": "Sign out"
+  },
+  "components": {
+    "appLogo": {
+      "label": "{name} logo"
+    },
+    "chart": {
+      "empty": "No data available to display in the chart.",
+      "bars": "Bars",
+      "line": "Line"
+    },
+    "colorInput": {
+      "pick": "Pick a color"
+    },
+    "combobox": {
+      "placeholder": "Select...",
+      "empty": "No items found.",
+      "filter": "Filter..."
+    },
+    "dashboardCard": {
+      "refresh": "Refresh {title}",
+      "loading": "Loading {title}...",
+      "limitPlaceholder": "Items"
+    },
+    "datePickerInput": {
+      "placeholder": "Pick a date"
+    },
+    "deleteConfirmationDialog": {
+      "title": "Delete record",
+      "description": "This action permanently removes the selected record.",
+      "confirmWord": "delete",
+      "deleting": "Deleting...",
+      "typeToConfirm": "Type <strong>{word}</strong> to confirm"
+    },
+    "dialog": {
+      "close": "Close"
+    },
+    "emptyDashboardState": {
+      "emptyTitle": "Empty dashboard",
+      "moduleTitle": "<highlight>{name}</highlight> dashboard",
+      "description": "This area is ready to hold the widgets and indicators of the application.",
+      "imageAlt": "Illustration of an empty dashboard awaiting implementation"
+    },
+    "emptyListState": {
+      "imageAlt": "Empty list illustration"
+    },
+    "iconCombobox": {
+      "placeholder": "Select an icon...",
+      "empty": "No icons found.",
+      "search": "Search icons by name...",
+      "clear": "No icon"
+    },
+    "localeSwitcher": {
+      "label": "Language"
+    },
+    "orderableObjectList": {
+      "empty": "No items added.",
+      "itemTitle": "Item {number}",
+      "moveUp": "Move item up",
+      "moveUpShort": "Move up",
+      "moveDown": "Move item down",
+      "moveDownShort": "Move down",
+      "remove": "Delete item"
+    },
+    "paginationControls": {
+      "summary": "Page {page} of {totalPages}",
+      "totalItems": "{count, plural, one {Total: # item} other {Total: # items}}",
+      "total": "Total: {count} {label}",
+      "first": "Go to the first page",
+      "previous": "Go to the previous page",
+      "page": "Go to page {page}",
+      "next": "Go to the next page",
+      "last": "Go to the last page"
+    },
+    "readonlyTextField": {
+      "copy": "Copy value"
+    },
+    "sidebarMenu": {
+      "goHome": "Go to home"
+    }
+  },
   "errors": {
     "ALIAS_INVALID": "Invalid alias.",
     "DAY_OF_MONTH_OUT_OF_RANGE": "The day is out of range for the month.",
@@ -58,7 +180,7 @@
     "RESULT_INSTANCE_NOT_NULL": "The instance must be null.",
     "RESULT_INSTANCE_NULL": "The instance must not be null.",
     "RESULT_UNDEFINED": "The result is undefined.",
-    "SHELL_CONTEXT_PROVIDER_REQUIRED": "useShellContext must be used within <ShellProvider>.",
+    "SHELL_CONTEXT_PROVIDER_REQUIRED": "useShellContext must be used within ShellProvider.",
     "SHORT_DESCRIPTION_TOO_LONG": "The short description is too long.",
     "SHORT_DESCRIPTION_TOO_SHORT": "The short description is too short.",
     "STRONG_PASSWORD_TOO_WEAK": "The password is too weak.",
