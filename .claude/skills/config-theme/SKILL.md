@@ -50,7 +50,7 @@ node .claude/skills/config-theme/scripts/apply-theme.mjs --theme .claude/skills/
    ```
 
 4. **Show it.** Start the dev servers with `npm run dev` from the project root (Bash, `run_in_background: true`; `.claude/launch.json` is rendered later in the bootstrap, so it does not exist yet), screenshot `/` and `/dashboard`, and show them to the user with the list of tokens that kept the default. Ask the user to approve; on change requests, edit `theme.json`, re-run step 3 and show again.
-5. **Finish.** When bootstrapping, after approval run `node .claude/skills/new-project/scripts/bootstrap.mjs --mark-done config-theme` and re-run the bootstrap as `/new-project` says. Report the tokens that kept the default.
+5. **Finish.** Stop the dev servers. When bootstrapping, after approval run `node .claude/skills/new-project/scripts/bootstrap.mjs --mark-done config-theme` in the background: it records the step and continues the bootstrap, so handle its last line as `/new-project` step 2 says. Report the tokens that kept the default.
 
 A new kind of source changes only step 1, never the script.
 
