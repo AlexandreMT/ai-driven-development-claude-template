@@ -22,7 +22,7 @@ It then creates the frontend/backend only when needed, applies the namespace fro
 7. Install only missing dependencies (`turbo`, `ts-node`, `prettier` at the root; `dotenv` in the backend).
 8. Update the root `package.json`, ensure a root `.prettierrc`, and update `turbo.json` incrementally.
 9. Ensure `images.remotePatterns` in the frontend `next.config.ts|js|mjs` allows remote images over `http` and `https` with `hostname: "**"`.
-10. Upsert frontend/backend `.env` and `.env.example` (extra keys are kept).
+10. Upsert frontend/backend `.env` and `.env.example` (extra keys are kept). `JWT_SECRET` is written only when `auth` is `jwt` (random secret in `.env`, placeholder in `.env.example`); an existing value is never rotated. The script needs the `/new-project` answers and fails before changing anything if `auth` is not set.
 11. Patch the backend `main.ts` incrementally (`dotenv/config`, `app.enableCors()`, port from `backendPortEnvVar`).
 12. Format the project with `npm run format` at the repository root.
 

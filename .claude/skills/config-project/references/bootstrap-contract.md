@@ -10,7 +10,7 @@ Standardize the bootstrap of a TurboRepo monorepo with:
 Defaults come from `skills.config.json`:
 
 - `namespace` (this repo's config: `@literaclubs`; last-resort default: `@namespace`)
-- `frontendAppPath` (script default: `apps/web`; this repo's config: `apps/frontend`)
+- `frontendAppPath` (script default: `apps/frontend`; this repo's config: `apps/frontend`)
 - `backendAppPath` (default: `apps/backend`)
 - `frontendPort` (default: `3000`)
 - `backendPort` (default: `4000`)
@@ -55,7 +55,7 @@ Defaults come from `skills.config.json`:
     - `<backendAppPath>/.env` and `.env.example`:
       - `<backendPortEnvVar>=<backendPort>`
       - `DATABASE_URL`
-      - `JWT_SECRET`
+      - `JWT_SECRET` only when the `auth` answer is `jwt` (random 64-hex secret in `.env`, `"YOUR_SECRET_HERE"` in `.env.example`); never written for `none`
 13. Update `<backendAppPath>/src/main.ts` incrementally with:
     - `import "dotenv/config"`
     - `app.enableCors()`

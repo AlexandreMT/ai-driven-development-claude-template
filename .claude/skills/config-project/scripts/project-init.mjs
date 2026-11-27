@@ -5,6 +5,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { loadSkillConfig, resolveNamespace } from '../../utils/resolve-skill-config.mjs';
+import { requireProjectAnswer } from '../../utils/project-answers.mjs';
+import { buildEnvEntries } from './env-entries.mjs';
 import { createSkillRunLogger } from '../../utils/skill-run-log.mjs';
 import { createSkillRunOps } from '../../utils/skill-run-ops.mjs';
 
@@ -814,18 +816,15 @@ async function writeEnvFiles({
   backendPort,
   frontendApiUrlEnvVar,
   backendPortEnvVar,
+  auth,
 }) {
   const webDir = path.join(rootDir, frontendPath);
   const backendDir = path.join(rootDir, backendPath);
-  const frontendEntries = {
-    [frontendApiUrlEnvVar]: `http://localhost:${backendPort}`,
-    PORT: String(frontendPort),
-  };
-  const backendEntries = {
-    [backendPortEnvVar]: String(backendPort),
-    DATABASE_URL: '"postgresql://docker:docker@localhost:5432/docker?schema=public"',
-    JWT_SECRET: '"YOUR_SECRET_HERE"',
-  };
+  const {
+    frontend: frontendEntries,
+    backend: backendEntries,
+    backendExample: backendExampleEntries,
+  } = buildEnvEntries({ auth, frontendPort, backendPort, frontendApiUrlEnvVar, backendPortEnvVar });
 
   const changedFiles = [];
 
@@ -835,7 +834,7 @@ async function writeEnvFiles({
   if (await upsertEnvFile(path.join(webDir, '.env'), frontendEntries)) {
     changedFiles.push(path.join(frontendPath, '.env'));
   }
-  if (await upsertEnvFile(path.join(backendDir, '.env.example'), backendEntries)) {
+  if (await upsertEnvFile(path.join(backendDir, '.env.example'), backendExampleEntries)) {
     changedFiles.push(path.join(backendPath, '.env.example'));
   }
   if (await upsertEnvFile(path.join(backendDir, '.env'), backendEntries)) {
@@ -1183,6 +1182,7 @@ async function main() {
       logger,
       dryRun: false,
     });
+    const auth = await requireProjectAnswer(rootDir, 'auth');
     const skillConfig = await loadSkillConfig(rootDir);
 
     const {
@@ -1432,6 +1432,7 @@ async function main() {
       backendPort,
       frontendApiUrlEnvVar,
       backendPortEnvVar,
+      auth,
     });
     if (changedEnvFiles.length > 0) {
       console.log(`Updated env files: ${changedEnvFiles.join(', ')}`);
