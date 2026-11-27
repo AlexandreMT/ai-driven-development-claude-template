@@ -33,24 +33,23 @@ Defaults come from `skills.config.json`:
 6. Ensure every workspace project (`apps/*`, `modules/*`, `packages/*`) is named with the namespace:
    - frontend: `<namespace>/<frontendName>`
    - backend: `<namespace>/<backendName>`
-7. Install only missing dependencies, each as `name@<decided version>` from `.claude/skills/.env/version-check.json` (written by `/new-project`'s version check; a missing entry fails the run):
-   - root: `turbo`, `ts-node`, `prettier` (dev dependencies)
+7. Check the versions before any kit install. Record what the scaffolders installed in the root, frontend and backend workspaces as the scaffold: the version in `node_modules`, else the newest release of the declared range. These packages are never questioned or changed. Then resolve every package the kit adds (`planPackageTargets`) to its latest stable release and check `peerDependencies` inside each workspace: kit against kit, kit against scaffold, and scaffold against kit. The table goes to `.claude/skills/.env/version-check.json`. While a conflict is undecided, the script prints it and exits 4, and `/new-project` asks the user. A re-run resumes idempotently and re-checks the versions the decisions changed.
+8. Install only missing dependencies, each as `name@<decided version>` from that table (a missing entry fails the run):
+   - root: `turbo`, `ts-node`, `prettier` (dev dependencies), when the scaffold has not declared them
    - backend: `dotenv`
-   - before that, each range the scaffolders declared in the root, frontend and backend workspaces is compared with the decided table; a range that rejects a decided version is a scaffold conflict recorded in the table, and the script exits 4 until the user decided it (`keep-scaffold` keeps the template's range in that workspace, `align` installs the decided version there)
-   - then the alignment runs (same dependency group): conflicts decided `align`, and packages whose declared range accepts a decided version below latest.
-8. Update the root `package.json`:
+9. Update the root `package.json`:
    - `name` set (default: `<namespace>/workspace`)
    - `scripts.test = "turbo run test"`
    - `scripts.format = "prettier --write \"**/*.{ts,tsx,md}\""` when missing
    - `private = true`
    - `workspaces` containing `apps/*`, `modules/*` and `packages/*`
    - `devDependencies` containing `turbo`, `ts-node` and `prettier`
-9. Ensure a root `.prettierrc` with the workspace's default formatting config.
-10. Update `turbo.json`:
+10. Ensure a root `.prettierrc` with the workspace's default formatting config.
+11. Update `turbo.json`:
     - `tasks.test.cache = false`
     - `tasks.build.outputs` containing `dist/**`
-11. Update `<frontendAppPath>/next.config.ts|js|mjs` incrementally so that `images.remotePatterns` has `https` and `http` rules with `hostname: "**"`.
-12. Upsert env files (extra keys are kept):
+12. Update `<frontendAppPath>/next.config.ts|js|mjs` incrementally so that `images.remotePatterns` has `https` and `http` rules with `hostname: "**"`.
+13. Upsert env files (extra keys are kept):
     - `<frontendAppPath>/.env` and `.env.example`:
       - `<frontendApiUrlEnvVar>=http://localhost:<backendPort>`
       - `PORT=<frontendPort>`
@@ -58,7 +57,7 @@ Defaults come from `skills.config.json`:
       - `<backendPortEnvVar>=<backendPort>`
       - `DATABASE_URL`
       - `JWT_SECRET` only when the `auth` answer is `jwt` (random 64-hex secret in `.env`, `"YOUR_SECRET_HERE"` in `.env.example`); never written for `none`
-13. Update `<backendAppPath>/src/main.ts` incrementally with:
+14. Update `<backendAppPath>/src/main.ts` incrementally with:
     - `import "dotenv/config"`
     - `app.enableCors()`
     - reading `process.env.<backendPortEnvVar>` (default `<backendPort>`)

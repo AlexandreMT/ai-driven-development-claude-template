@@ -19,12 +19,13 @@ It then creates the frontend/backend only when needed, applies the namespace fro
 4. Create the frontend with `create-next-app --src-dir` only if `frontendAppPath` is not yet a Next.js app.
 5. Create the backend with `nest new --skip-git` only if `backendAppPath` is not yet a NestJS app.
 6. Apply the namespace to every workspace project (`apps/*`, `modules/*`, `packages/*`), using `namespace` from the config (or `--scope`).
-7. Install only missing dependencies (`turbo`, `ts-node`, `prettier` at the root; `dotenv` in the backend), at the versions `/new-project`'s version check decided (`.claude/skills/.env/version-check.json`). Before installing anything, compare the ranges the scaffolders declared in the root, frontend and backend `package.json` files with the decided table. A range that rejects a decided version is recorded as a scaffold conflict, and the script stops with exit 4 until `/new-project` has the user's decision (`keep-scaffold` or `align`); a re-run resumes idempotently. Then align: a conflict decided `align` is installed at the decided version; a package whose range accepts a version the table keeps below latest is installed at it.
-8. Update the root `package.json`, ensure a root `.prettierrc`, and update `turbo.json` incrementally.
-9. Ensure `images.remotePatterns` in the frontend `next.config.ts|js|mjs` allows remote images over `http` and `https` with `hostname: "**"`.
-10. Upsert frontend/backend `.env` and `.env.example` (extra keys are kept). `JWT_SECRET` is written only when `auth` is `jwt` (random secret in `.env`, placeholder in `.env.example`); an existing value is never rotated. The script needs the `/new-project` answers and fails before changing anything if `auth` is not set.
-11. Patch the backend `main.ts` incrementally (`dotenv/config`, `app.enableCors()`, port from `backendPortEnvVar`).
-12. Format the project with `npm run format` at the repository root.
+7. Check the versions before installing anything (`.claude/skills/.env/version-check.json`). What the scaffolders installed is the project's scaffold: it is recorded and never questioned or changed. Every package the kit adds takes its latest stable release, and `peerDependencies` are checked both ways inside each workspace. While a conflict is undecided, the script prints it and exits 4. `/new-project` asks the user and runs it again; the re-run resumes idempotently and re-checks the versions the decisions changed.
+8. Install only missing dependencies (`turbo`, `ts-node`, `prettier` at the root; `dotenv` in the backend) at the decided versions.
+9. Update the root `package.json`, ensure a root `.prettierrc`, and update `turbo.json` incrementally.
+10. Ensure `images.remotePatterns` in the frontend `next.config.ts|js|mjs` allows remote images over `http` and `https` with `hostname: "**"`.
+11. Upsert frontend/backend `.env` and `.env.example` (extra keys are kept). `JWT_SECRET` is written only when `auth` is `jwt` (random secret in `.env`, placeholder in `.env.example`); an existing value is never rotated. The script needs the `/new-project` answers and fails before changing anything if `auth` is not set.
+12. Patch the backend `main.ts` incrementally (`dotenv/config`, `app.enableCors()`, port from `backendPortEnvVar`).
+13. Format the project with `npm run format` at the repository root.
 
 If a frontend/backend folder already exists but is not the expected type (Next/Nest), the script fails instead of overwriting it.
 
