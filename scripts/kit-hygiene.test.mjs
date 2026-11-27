@@ -41,7 +41,7 @@ test('kit scripts pass no pinned versions to installs and write no version range
   for (const f of scripts) {
     const text = await read(f);
     const pinned = [...text.matchAll(PINNED_PACKAGE)].map((m) => `${m[1]}@${m[2]}`);
-    assert.deepEqual(pinned, [], `${f}: install with @latest or a bare name`);
+    assert.deepEqual(pinned, [], `${f}: no version literal; install name@<decided> from decidedSpec or projectSpec`);
     assert.doesNotMatch(text, RANGE_LITERAL, f);
     assert.doesNotMatch(text, POSTGRES_TAG, `${f}: resolve the Postgres image at generation time`);
   }

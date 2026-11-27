@@ -10,7 +10,6 @@ import {
   decidedSpec,
   decidedSpecs,
   ensureVersionCheck,
-  planPackageSet,
   planPackageTargets,
   planVersionGroups,
   projectRange,
@@ -213,6 +212,12 @@ test('a recorded decision applies its changes to the decided table', () => {
   assert.equal(undecidedConflicts(conflictState()).length, 1);
 });
 
+test('a decided conflict is never decided again; repeating the same answer changes nothing', () => {
+  const decided = recordDecisions(conflictState(), { 'ts-jest>typescript': 'peer-compatible' });
+  assert.throws(() => recordDecisions(decided, { 'ts-jest>typescript': 'force-latest' }), /ts-jest>typescript is already decided \(peer-compatible\)/);
+  assert.deepEqual(recordDecisions(decided, { 'ts-jest>typescript': 'peer-compatible' }), decided);
+});
+
 test('an unknown conflict or option is refused', () => {
   assert.throws(() => recordDecisions(conflictState(), { 'jest>typescript': 'force-latest' }), /no version conflict "jest>typescript"/);
   assert.throws(() => recordDecisions(conflictState(), { 'ts-jest>typescript': 'newest' }), /"newest" is not an option for ts-jest>typescript/);
@@ -333,6 +338,27 @@ test('ensureVersionCheck checks again when the answers need packages the table l
   assert.equal(factReads, 1);
 });
 
+test('a re-check for new answers keeps the resolved versions and asks again when an approved option now sets another version', async () => {
+  const before = fakeRegistry(TEST_STACK, TEST_STACK_RANGES);
+  const targets = { [KERNEL]: ['ts-jest', 'typescript', 'jest'] };
+  const first = await ensureVersionCheck({ rootDir, targets, readFacts: noFacts, view: before.view });
+  await writeState(recordDecisions(first, { 'ts-jest>typescript': 'peer-compatible' }));
+  await ensureVersionCheck({ rootDir, targets, readFacts: noFacts, view: before.view });
+
+  // Later the registry has typescript 6.0.4 and 7.1.0, and the answers add prisma.
+  const after = fakeRegistry(
+    { ...TEST_STACK, typescript: { ...TEST_STACK.typescript, '6.0.4': {}, '7.1.0': {} }, prisma: { '7.10.1': {} } },
+    { ...TEST_STACK_RANGES, 'typescript@>=4.3 <7': ['5.9.3', '6.0.2', '6.0.3', '6.0.4'] },
+  );
+  const next = await ensureVersionCheck({ rootDir, targets: { ...targets, 'apps/backend': ['prisma'] }, readFacts: noFacts, view: after.view });
+  assert.deepEqual(next.resolved, { 'ts-jest': '29.4.15', typescript: '7.0.2', jest: '30.5.2', prisma: '7.10.1' });
+  assert.equal(after.calls.some((call) => call === 'typescript versions'), false, 'covered packages are not resolved again');
+  assert.deepEqual(next.decisions, {});
+  const [again] = undecidedConflicts(next);
+  assert.deepEqual(options(again)[0], ['peer-compatible', { typescript: '6.0.4' }]);
+  assert.equal(next.decided.typescript, '7.0.2');
+});
+
 test('the scaffold facts are the installed versions, else the newest release of the declared range', async () => {
   await writeJson('package.json', { workspaces: ['apps/*', 'packages/*'], devDependencies: { typescript: '7.0.2' } });
   // Hoisted for another workspace; the root's own range does not accept it.
@@ -364,7 +390,7 @@ test('the kit packages go to the workspace each skill installs them in', () => {
     assert.equal(none['apps/backend'].includes(name), false, name);
   }
   // The scaffolders' packages are facts, not kit packages.
-  for (const name of ['next', 'react', '@nestjs/core']) assert.equal(planPackageSet({ auth: 'jwt' }).includes(name), false, name);
+  for (const name of ['next', 'react', '@nestjs/core']) assert.equal(Object.values(jwt).flat().includes(name), false, name);
   assert.deepEqual(planVersionGroups(), [['prisma', '@prisma/client', '@prisma/adapter-pg']]);
 });
 

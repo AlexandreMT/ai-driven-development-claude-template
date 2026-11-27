@@ -225,6 +225,15 @@ test('CLI records a version decision, continues, and does not ask again', async 
   assert.doesNotMatch(again.stdout, /DECISION/);
 });
 
+test('CLI refuses to decide an already decided conflict again', async () => {
+  await projectWithVersionConflict();
+  assert.equal(cli('--version-decision', 'ts-jest>typescript=peer-compatible').status, 0);
+  const changed = cli('--version-decision', 'ts-jest>typescript=force-latest');
+  assert.equal(changed.status, 2);
+  assert.match(lastLine(changed), /^INVALID ts-jest>typescript is already decided \(peer-compatible\)/);
+  assert.equal((await versionState()).decided.typescript, '6.0.3');
+});
+
 test('CLI refuses an unknown version decision with exit 2', async () => {
   await projectWithVersionConflict();
   for (const decision of ['jest>typescript=force-latest', 'ts-jest>typescript=newest', 'no-equals-sign']) {

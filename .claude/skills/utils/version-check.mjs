@@ -46,10 +46,6 @@ export function planPackageTargets(answers, paths = DEFAULT_PATHS) {
   return Object.fromEntries(Object.entries(targets).map(([workspace, names]) => [workspace, [...new Set(names)]]));
 }
 
-export function planPackageSet(answers, paths = DEFAULT_PATHS) {
-  return [...new Set(Object.values(planPackageTargets(answers, paths)).flat())];
-}
-
 // Packages released together that must share one version.
 export function planVersionGroups() {
   return [databasePackages().prisma];
@@ -182,11 +178,12 @@ async function findConflicts(context, { facts, targets, versions, resolved, peer
 }
 
 // `targets`: the kit packages per workspace (already without the scaffold's own packages).
-export async function checkProject({ facts, targets, view = npmView, groups = [] }) {
+// `known`: versions resolved by an earlier check, kept instead of resolving those packages again.
+export async function checkProject({ facts, targets, view = npmView, groups = [], known = {} }) {
   const kitNames = kitNamesOf(targets);
   const context = checkContext(view, kitNames, groups);
   const latest = Object.fromEntries(
-    await mapLimit(kitNames, VIEW_CONCURRENCY, async (name) => [name, await latestStableVersion(name, { view })]),
+    await mapLimit(kitNames, VIEW_CONCURRENCY, async (name) => [name, known[name] ?? (await latestStableVersion(name, { view }))]),
   );
   // A group takes the lowest of its members' latest releases, so every member has it.
   const resolved = Object.fromEntries(
@@ -312,8 +309,11 @@ export function undecidedConflicts(state) {
   return state.conflicts.filter((conflict) => !chosenOption(state, conflict));
 }
 
+// A decided conflict keeps its answer: repeating it changes nothing, another one is refused.
 export function recordDecisions(state, decisions) {
   for (const [key, optionId] of Object.entries(decisions)) {
+    const recorded = state.decisions[key];
+    if (recorded && recorded !== optionId) throw new Error(`${key} is already decided (${recorded}); a recorded decision is not changed`);
     const conflict = state.conflicts.find((candidate) => conflictKey(candidate) === key);
     if (!conflict) {
       const known = state.conflicts.map(conflictKey).join(', ') || 'none';
@@ -457,8 +457,9 @@ export async function readScaffoldFacts(rootDir, workspaces, { view = npmView } 
 }
 
 // The recorded table is kept, so a resumed bootstrap installs what the user approved. The check
-// runs only when there is no table, or the answers now need kit packages it does not cover (then
-// the recorded scaffold is reused and decisions that still match a conflict are kept). Then
+// runs only when there is no table, or the answers now need kit packages it does not cover. Then
+// the recorded scaffold and resolved versions are reused, only the new packages are resolved, and
+// a decision is kept only when its option still sets exactly the versions the user approved. Then
 // choices and re-checks run until a conflict waits for the user or nothing is left to check.
 export async function ensureVersionCheck({ rootDir, targets, readFacts, groups = [], view = npmView, now = () => new Date().toISOString() }) {
   const recorded = await readVersionCheck(rootDir);
@@ -471,10 +472,15 @@ export async function ensureVersionCheck({ rootDir, targets, readFacts, groups =
 
   let state = recorded;
   if (!recorded || !covered(recorded.targets)) {
-    const { resolved, peers, conflicts } = await checkProject({ facts, targets: kitTargets, view, groups });
-    const keys = new Map(conflicts.map((conflict) => [conflictKey(conflict), conflict]));
+    const { resolved, peers, conflicts } = await checkProject({ facts, targets: kitTargets, view, groups, known: recorded?.resolved ?? {} });
+    const optionOf = (list, key, optionId) =>
+      list.find((conflict) => conflictKey(conflict) === key)?.options.find((option) => option.id === optionId);
     const decisions = Object.fromEntries(
-      Object.entries(recorded?.decisions ?? {}).filter(([key, optionId]) => keys.get(key)?.options.some((option) => option.id === optionId)),
+      Object.entries(recorded?.decisions ?? {}).filter(([key, optionId]) => {
+        const approved = optionOf(recorded.conflicts, key, optionId);
+        const now = optionOf(conflicts, key, optionId);
+        return approved && now && JSON.stringify(approved.changes) === JSON.stringify(now.changes);
+      }),
     );
     state = { checkedAt: now(), scaffold: facts, targets: kitTargets, resolved, peers, conflicts, decisions, verified: resolved };
     state = { ...state, decided: decideVersions(state) };

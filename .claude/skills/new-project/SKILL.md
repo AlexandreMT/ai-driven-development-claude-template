@@ -57,7 +57,7 @@ Only the user's answers decide; never pick an option for them, even when one loo
 node .claude/skills/new-project/scripts/bootstrap.mjs --version-decision "<key>=<optionId>" [--version-decision ...]
 ```
 
-An unknown conflict or option ends with `INVALID <message>` (exit 2): re-read the file and ask again. A recorded decision is never asked again. A new `DECISION` after the answers means the re-check found new conflicts; ask about those the same way.
+An unknown conflict or option ends with `INVALID <message>` (exit 2): re-read the file and ask again. A recorded decision is never asked again and cannot be changed: answering it differently ends with `INVALID` (exit 2). A new `DECISION` after the answers means the re-check found new conflicts; ask about those the same way.
 
 Before the last line, the bootstrap prints every kit package it keeps below its latest stable release as `name  version  (latest X)`. Show that table to the user.
 
