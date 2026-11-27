@@ -185,7 +185,9 @@ async function projectWithVersionConflict() {
   };
   await writeFile(
     path.join(rootDir, '.claude/skills/.env/version-check.json'),
-    JSON.stringify({ checkedAt: '2026-11-27T00:00:00.000Z', resolved, conflicts: [conflict], decisions: {}, decided: resolved }),
+    // `verified` already holds the table the decision leads to, so the re-check of changed
+    // versions has nothing to do and the test needs no registry.
+    JSON.stringify({ checkedAt: '2026-11-27T00:00:00.000Z', resolved, conflicts: [conflict], decisions: {}, decided: resolved, verified: { ...resolved, typescript: '6.0.3' } }),
   );
   // Every other step is already done, so the run ends right after the version check.
   const others = buildSteps(stored).map((step) => step.id).filter((id) => id !== 'check-versions');

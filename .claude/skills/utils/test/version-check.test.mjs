@@ -10,7 +10,10 @@ import {
   decidedSpec,
   decidedSpecs,
   ensureVersionCheck,
+  findScaffoldConflicts,
   planPackageSet,
+  projectRange,
+  projectSpec,
   planVersionGroups,
   recordDecisions,
   undecidedConflicts,
@@ -31,9 +34,9 @@ function fakeRegistry(packages, ranges = {}) {
       if (!(spec in ranges)) assert.fail(`unexpected range ${spec}`);
       return ranges[spec];
     }
-    if (Array.isArray(field) && selector.startsWith('<')) {
+    if (Array.isArray(field) && selector.startsWith('<=')) {
       return Object.entries(releases)
-        .filter(([version]) => /^\d+\.\d+\.\d+$/.test(version) && compareVersions(version, selector.slice(1)) < 0)
+        .filter(([version]) => /^\d+\.\d+\.\d+$/.test(version) && compareVersions(version, selector.slice(2)) <= 0)
         .map(([version, peerDependencies]) => (Object.keys(peerDependencies).length ? { version, peerDependencies } : version));
     }
     return assert.fail(`unexpected ${spec} ${field}`);
@@ -84,7 +87,7 @@ test('a peer range that excludes the latest peer is a conflict with computed opt
   const [conflict] = conflicts;
   assert.deepEqual(
     { ...conflict, options: undefined },
-    { package: 'ts-jest', version: '29.4.15', peer: 'typescript', peerRange: '>=4.3 <7', peerLatest: '7.0.2', options: undefined },
+    { kind: 'peer', package: 'ts-jest', version: '29.4.15', peer: 'typescript', peerRange: '>=4.3 <7', peerLatest: '7.0.2', options: undefined },
   );
   assert.deepEqual(
     conflict.options.map(({ id, changes }) => ({ id, changes })),
@@ -189,9 +192,78 @@ test('ensureVersionCheck checks once and keeps the recorded table', async () => 
   assert.equal(undecidedConflicts(first).length, 1);
 
   await writeState(recordDecisions(first, { 'ts-jest>typescript': 'peer-compatible' }));
-  const offline = async () => assert.fail('a recorded table is not checked again');
+  registry.calls.length = 0;
+  const rechecked = await ensureVersionCheck({ rootDir, names, view: registry.view });
+  assert.equal(rechecked.decided.typescript, '6.0.3');
+  assert.deepEqual(rechecked.conflicts.length, 1);
+  assert.deepEqual(registry.calls.filter((call) => call.endsWith('peerDependencies')), ['typescript@6.0.3 peerDependencies']);
+  const offline = async () => assert.fail('a recorded, re-checked table is not checked again');
   const again = await ensureVersionCheck({ rootDir, names: ['typescript', 'jest'], view: offline });
   assert.equal(again.decided.typescript, '6.0.3');
+});
+
+test('after a decision the changed versions are checked again, until no conflict is undecided', async () => {
+  const registry = fakeRegistry(
+    { ...TEST_STACK, 'type-checker': { '1.0.0': { typescript: '>=5' }, '2.0.0': { typescript: '>=7.0.0' } } },
+    { ...TEST_STACK_RANGES, 'typescript@>=7.0.0': ['7.0.2'], 'typescript@>=5': ['5.9.3', '6.0.2', '6.0.3', '7.0.2'] },
+  );
+  const names = ['ts-jest', 'typescript', 'jest', 'type-checker'];
+  const first = await ensureVersionCheck({ rootDir, names, view: registry.view });
+  assert.deepEqual(undecidedConflicts(first).map((c) => `${c.package}>${c.peer}`), ['ts-jest>typescript']);
+
+  // typescript 6.0.3 satisfies ts-jest, but not type-checker 2.0.0: a new conflict to decide.
+  await writeState(recordDecisions(first, { 'ts-jest>typescript': 'peer-compatible' }));
+  const second = await ensureVersionCheck({ rootDir, names, view: registry.view });
+  const [added] = undecidedConflicts(second);
+  assert.deepEqual([added.package, added.version, added.peer, added.peerLatest], ['type-checker', '2.0.0', 'typescript', '6.0.3']);
+  assert.deepEqual(
+    added.options.map((o) => [o.id, o.changes]),
+    [
+      ['peer-compatible', { typescript: '7.0.2' }],
+      ['dependent-compatible', { 'type-checker': '1.0.0' }],
+      ['force-latest', {}],
+    ],
+  );
+
+  await writeState(recordDecisions(second, { 'type-checker>typescript': 'dependent-compatible' }));
+  const third = await ensureVersionCheck({ rootDir, names, view: registry.view });
+  assert.deepEqual(undecidedConflicts(third), []);
+  assert.deepEqual([third.decided.typescript, third.decided['type-checker']], ['6.0.3', '1.0.0']);
+  const offline = async () => assert.fail('nothing changed since the last check');
+  await ensureVersionCheck({ rootDir, names, view: offline });
+});
+
+test('a scaffolder range that rejects the decided version is a scaffold conflict', async () => {
+  const view = async (spec) => ({ 'typescript@^5': ['5.8.3', '5.9.3'], 'jest@^30.0.0': ['30.5.2'] })[spec];
+  const found = await findScaffoldConflicts(
+    [{ workspace: 'apps/backend', pkg: { devDependencies: { typescript: '^5', jest: '^30.0.0', eslint: '^9' } } }],
+    { typescript: '6.0.3', jest: '30.5.2' },
+    { view },
+  );
+  assert.deepEqual(
+    found.map((c) => [c.kind, c.workspace, c.package, c.declaredRange, c.decided, c.options.map((o) => [o.id, o.changes])]),
+    [['scaffold', 'apps/backend', 'typescript', '^5', '6.0.3', [['keep-scaffold', {}], ['align', {}]]]],
+  );
+  const state = { ...conflictState(), conflicts: [...conflictState().conflicts, ...found] };
+  assert.deepEqual(undecidedConflicts(state).map((c) => c.package), ['ts-jest', 'typescript']);
+  const decided = recordDecisions(state, { 'apps/backend:typescript': 'keep-scaffold' });
+  assert.deepEqual(decided.decisions, { 'apps/backend:typescript': 'keep-scaffold' });
+  assert.equal(decided.decided.typescript, '7.0.2');
+});
+
+test('a package added after the bootstrap takes the range the project declares, then the table', async () => {
+  const writeJson = async (file, value) => {
+    await mkdir(path.dirname(path.join(rootDir, file)), { recursive: true });
+    await writeFile(path.join(rootDir, file), JSON.stringify(value));
+  };
+  await writeJson('package.json', { workspaces: ['apps/*', 'packages/*'], devDependencies: { turbo: '^2.6.0' } });
+  await writeJson('packages/shared/package.json', { devDependencies: { jest: '^30.5.2' } });
+  await writeState({ resolved: { typescript: '7.0.2' }, conflicts: [], decisions: {}, decided: { typescript: '6.0.3', jest: '29.7.0' } });
+  assert.equal(await projectRange(rootDir, 'jest'), '^30.5.2');
+  assert.equal(await projectRange(rootDir, 'typescript'), '^6.0.3');
+  assert.equal(await projectSpec(rootDir, 'turbo'), 'turbo@^2.6.0');
+  assert.equal(await projectSpec(rootDir, 'typescript'), 'typescript@6.0.3');
+  await assert.rejects(projectSpec(rootDir, 'next'), { message: 'next has no decided version; run /new-project' });
 });
 
 test('ensureVersionCheck checks again when the answers need packages the table lacks, keeping valid decisions', async () => {
