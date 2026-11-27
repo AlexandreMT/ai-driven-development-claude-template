@@ -720,7 +720,7 @@ async function ensureFrontendApp({ rootDir, frontendPath, frontendName, frontend
   console.log(`Creating Next.js app: ${frontendName}`);
   await runCommand(
     'npx',
-    ['create-next-app@latest', frontendName, '--yes', '--use-npm', '--src-dir'],
+    ['create-next-app@latest', frontendName, '--yes', '--use-npm', '--src-dir', '--disable-git'],
     frontendParentDir,
   );
   return true;
