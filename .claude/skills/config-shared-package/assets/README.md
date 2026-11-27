@@ -221,6 +221,4 @@ npm run test:watch   # Watch mode para testes
 
 ## Dependências
 
-| Pacote | Uso                        |
-| ------ | -------------------------- |
-| `uuid` | Geração de UUID v4 em `Id` |
+Nenhuma dependência de runtime: `Id` gera UUID v4 com `crypto.randomUUID()` (Node.js e navegadores). As dependências de desenvolvimento (TypeScript, Jest, ts-jest) são instaladas na versão estável mais recente quando o projeto é gerado.

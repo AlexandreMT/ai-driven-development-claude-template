@@ -15,15 +15,5 @@
     "build": "tsc",
     "test": "jest --config jest.config.ts --coverage",
     "test:watch": "jest --watchAll"
-  },
-  "dependencies": {
-    "uuid": "^11.0.0"
-  },
-  "devDependencies": {
-    "@types/bcrypt": "^6.0.0",
-    "@types/jest": "^30.0.0",
-    "jest": "^30.2.0",
-    "ts-jest": "^29.4.5",
-    "typescript": "^5.9.0"
   }
 }

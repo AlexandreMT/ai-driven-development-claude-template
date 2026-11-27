@@ -25,7 +25,7 @@ The script fails with `namespace is not set in .claude/skills/.env/skills.config
 2. Copies every asset file into `packages/shared`, file by file, never overwriting a file that already exists. Re-runs keep project changes.
 3. Always sets `package.json` `name` to `<namespace>/shared`.
 4. Adds `"<namespace>/shared": "*"` to `dependencies` in `apps/backend/package.json` and `apps/frontend/package.json`.
-5. Runs `npm install`, then `npm run build --workspace <namespace>/shared`.
+5. Installs the kernel's dev dependencies that `packages/shared/package.json` does not declare yet (`DEV_DEPENDENCIES` in `scripts/apply.mjs`) at their latest stable version, so npm records the versions current at generation time; `typescript` and `jest` stay inside the peer ranges of the latest `ts-jest`, and the script prints a note when that skips a newer release. With nothing missing it runs `npm install`. Then it runs `npm run build --workspace <namespace>/shared`.
 
 ## What the Kernel Contains
 
@@ -37,12 +37,12 @@ The script fails with `namespace is not set in .claude/skills/.env/skills.config
 
 Currency-amount and national-ID value objects are not included; a project that needs them adds its own VO.
 
-The package ships its own Jest tests (`npm test` inside `packages/shared`) and declares `typescript` as a dev dependency so it builds both standalone and as a workspace.
+The package has no runtime dependencies (`Id` uses `crypto.randomUUID()`). It ships its own Jest tests (`npm test` inside `packages/shared`) and gets `typescript` as its own dev dependency so it builds both standalone and as a workspace.
 
 ## Assets
 
-`assets/` is the package as it lands in `packages/shared`. `package.json` carries the placeholder `__NAMESPACE__/shared`, replaced at copy time. Change the kernel by editing `assets/`, and keep `assets/test` passing standalone:
+`assets/` is the package as it lands in `packages/shared`. `package.json` carries the placeholder `__NAMESPACE__/shared`, replaced at copy time, and declares no dependency versions. Change the kernel by editing `assets/`, and keep `assets/test` passing standalone (pass `typescript` the range `npm view ts-jest peerDependencies.typescript` prints):
 
 ```bash
-T=$(mktemp -d) && cp -R .claude/skills/config-shared-package/assets/. $T && sed -i '' 's#__NAMESPACE__#@kit#' $T/package.json && (cd $T && npm install && npm test)
+T=$(mktemp -d) && cp -R .claude/skills/config-shared-package/assets/. $T && sed -i '' 's#__NAMESPACE__#@kit#' $T/package.json && (cd $T && npm install -D @types/bcrypt @types/jest @types/node jest ts-jest "typescript@$(npm view ts-jest peerDependencies.typescript)" && npm test)
 ```

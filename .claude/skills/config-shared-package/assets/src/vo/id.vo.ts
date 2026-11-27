@@ -1,6 +1,5 @@
 import { Result } from '../base/result';
 import { ValueObject, ValueObjectConfig } from '../base/vo';
-import { v4 as uuidv4 } from 'uuid';
 
 export class Id extends ValueObject<string, ValueObjectConfig> {
   protected static readonly INVALID_ID: string = 'INVALID_ID';
@@ -22,7 +21,7 @@ export class Id extends ValueObject<string, ValueObjectConfig> {
   public static tryCreate(this: typeof Id, value?: string | undefined, config?: ValueObjectConfig): Result<Id> {
     try {
       const hasValue = value !== undefined && value !== null && value !== '';
-      const idValue = hasValue ? value!.trim().toLowerCase() : uuidv4();
+      const idValue = hasValue ? value!.trim().toLowerCase() : globalThis.crypto.randomUUID();
       const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
       if (!uuidRegex.test(idValue)) {
         throw new Error(this.INVALID_ID);
@@ -34,7 +33,7 @@ export class Id extends ValueObject<string, ValueObjectConfig> {
   }
 
   public static createUUID(): string {
-    return uuidv4();
+    return globalThis.crypto.randomUUID();
   }
 
   public static required(this: typeof Id, value: string, config?: ValueObjectConfig): Result<Id> {

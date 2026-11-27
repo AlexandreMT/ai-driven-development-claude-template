@@ -1,5 +1,4 @@
 import { Id } from '../../src';
-import { validate as isUuid } from 'uuid';
 
 describe('Id', () => {
   test('should create with valid provided id', () => {
@@ -22,7 +21,7 @@ describe('Id', () => {
     const result = Id.tryCreate(undefined);
 
     expect(result.isOk).toBe(true);
-    expect(isUuid(result.instance.value)).toBe(true);
+    expect(result.instance.value).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
   });
 
   test('should fail when required id is empty', () => {

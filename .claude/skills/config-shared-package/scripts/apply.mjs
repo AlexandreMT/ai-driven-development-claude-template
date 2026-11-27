@@ -6,10 +6,15 @@ import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { loadSkillConfig } from '../../utils/resolve-skill-config.mjs';
 import { requireProjectAnswer } from '../../utils/project-answers.mjs';
+import { resolveInstallSpecs } from '../../utils/npm-versions.mjs';
 
 const ASSETS_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'assets');
 const NAMESPACE_PLACEHOLDER = '__NAMESPACE__';
 const IGNORED_DIRS = new Set(['node_modules', 'dist', 'coverage']);
+// Installed at their latest stable version, so npm records what was current at generation time.
+// ts-jest drives the test stack, so its peers (typescript, jest) stay inside its peer ranges.
+export const DEV_DEPENDENCIES = ['@types/bcrypt', '@types/jest', '@types/node', 'jest', 'ts-jest', 'typescript'];
+const TEST_RUNNER = 'ts-jest';
 
 async function listFiles(dir, base = dir) {
   const files = [];
@@ -86,7 +91,13 @@ async function addSharedDependency({ rootDir, appPath, packageName }) {
   await writeJson(packageJsonPath, { ...pkg, dependencies: { ...pkg.dependencies, [packageName]: '*' } });
 }
 
-export async function applySharedPackage({ rootDir, namespace, run }) {
+async function missingDevDependencies(rootDir, sharedModulePath) {
+  const pkg = await readJson(path.join(rootDir, sharedModulePath, 'package.json'));
+  const declared = { ...pkg.dependencies, ...pkg.devDependencies };
+  return DEV_DEPENDENCIES.filter((name) => !declared[name]);
+}
+
+export async function applySharedPackage({ rootDir, namespace, run, resolveSpecs = resolveInstallSpecs, log = console.log }) {
   const { defaults } = await loadSkillConfig(rootDir);
   const packageName = `${namespace}/shared`;
 
@@ -94,7 +105,14 @@ export async function applySharedPackage({ rootDir, namespace, run }) {
   await addSharedDependency({ rootDir, appPath: defaults.backendAppPath, packageName });
   await addSharedDependency({ rootDir, appPath: defaults.frontendAppPath, packageName });
 
-  await run(['npm', 'install']);
+  const missing = await missingDevDependencies(rootDir, defaults.sharedModulePath);
+  if (missing.length > 0) {
+    const { specs, notes } = await resolveSpecs(missing, { peersOf: TEST_RUNNER });
+    for (const note of notes) log(`[config-shared-package] ${note}`);
+    await run(['npm', 'install', '--save-dev', '--workspace', packageName, ...specs]);
+  } else {
+    await run(['npm', 'install']);
+  }
   await run(['npm', 'run', 'build', '--workspace', packageName]);
   return result;
 }

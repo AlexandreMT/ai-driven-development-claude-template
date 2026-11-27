@@ -13,6 +13,11 @@ const EXPECTED_VOS = [
 ].map((name) => `${name}.vo.ts`);
 
 const noop = async () => {};
+const resolveSpecs = async (names, { peersOf }) => {
+  assert.equal(peersOf, 'ts-jest');
+  return { specs: names.map((name) => `${name}@1.0.0`), notes: [] };
+};
+const apply = (options = {}) => applySharedPackage({ rootDir, namespace: '@acme', run: noop, resolveSpecs, log: () => {}, ...options });
 let rootDir;
 
 async function writeJson(path, value) {
@@ -29,7 +34,7 @@ beforeEach(async () => {
 afterEach(() => rm(rootDir, { recursive: true, force: true }));
 
 test('copies the kernel with the project package name', async () => {
-  const r = await applySharedPackage({ rootDir, namespace: '@acme', run: noop });
+  const r = await apply();
   const pkg = JSON.parse(await readFile(join(rootDir, 'packages/shared/package.json'), 'utf8'));
   assert.equal(pkg.name, '@acme/shared');
   assert.ok(r.created.includes('packages/shared/src/dto/authenticated-user.dto.ts'));
@@ -43,16 +48,16 @@ test('copies the kernel with the project package name', async () => {
 });
 
 test('re-run keeps files the project changed', async () => {
-  await applySharedPackage({ rootDir, namespace: '@acme', run: noop });
+  await apply();
   await writeFile(join(rootDir, 'packages/shared/src/vo/text.vo.ts'), '// mine\n');
-  const r = await applySharedPackage({ rootDir, namespace: '@acme', run: noop });
+  const r = await apply();
   assert.equal(await readFile(join(rootDir, 'packages/shared/src/vo/text.vo.ts'), 'utf8'), '// mine\n');
   assert.ok(r.skipped.includes('packages/shared/src/vo/text.vo.ts'));
 });
 
 test('always sets the package name, even when package.json exists', async () => {
   await writeJson(join(rootDir, 'packages/shared/package.json'), { name: 'old', version: '9.9.9' });
-  await applySharedPackage({ rootDir, namespace: '@acme', run: noop });
+  await apply();
   const pkg = JSON.parse(await readFile(join(rootDir, 'packages/shared/package.json'), 'utf8'));
   assert.equal(pkg.name, '@acme/shared');
   assert.equal(pkg.version, '9.9.9');
@@ -60,17 +65,36 @@ test('always sets the package name, even when package.json exists', async () => 
 
 test('wires the kernel into both apps and builds it', async () => {
   const calls = [];
-  await applySharedPackage({ rootDir, namespace: '@acme', run: async (a) => calls.push(a.join(' ')) });
+  await apply({ run: async (a) => calls.push(a.join(' ')) });
   const backend = JSON.parse(await readFile(join(rootDir, 'apps/backend/package.json'), 'utf8'));
   const frontend = JSON.parse(await readFile(join(rootDir, 'apps/frontend/package.json'), 'utf8'));
   assert.equal(backend.dependencies['@acme/shared'], '*');
   assert.equal(backend.dependencies.nest, '1');
   assert.equal(frontend.dependencies['@acme/shared'], '*');
+  assert.deepEqual(calls, [
+    'npm install --save-dev --workspace @acme/shared @types/bcrypt@1.0.0 @types/jest@1.0.0 @types/node@1.0.0 jest@1.0.0 ts-jest@1.0.0 typescript@1.0.0',
+    'npm run build --workspace @acme/shared',
+  ]);
+});
+
+test('the kit declares no dependency versions; they are resolved at generation time', async () => {
+  const asset = JSON.parse(await readFile(new URL('../assets/package.json', import.meta.url), 'utf8'));
+  assert.equal('dependencies' in asset, false);
+  assert.equal('devDependencies' in asset, false);
+});
+
+test('re-run installs only what the kernel package does not declare yet', async () => {
+  await writeJson(join(rootDir, 'packages/shared/package.json'), {
+    name: '@acme/shared',
+    devDependencies: { '@types/bcrypt': '^6.0.0', '@types/jest': '^30.0.0', '@types/node': '^26.6.11', jest: '^30.5.2', 'ts-jest': '^29.4.15', typescript: '^6.0.3' },
+  });
+  const calls = [];
+  await apply({ run: async (a) => calls.push(a.join(' ')) });
   assert.deepEqual(calls, ['npm install', 'npm run build --workspace @acme/shared']);
 });
 
-test('the kernel package declares typescript so it builds inside a generated project', async () => {
-  await applySharedPackage({ rootDir, namespace: '@acme', run: noop });
-  const pkg = JSON.parse(await readFile(join(rootDir, 'packages/shared/package.json'), 'utf8'));
-  assert.ok(pkg.devDependencies.typescript);
+test('id generation needs no uuid dependency', async () => {
+  const id = await readFile(new URL('../assets/src/vo/id.vo.ts', import.meta.url), 'utf8');
+  assert.doesNotMatch(id, /from 'uuid'/);
+  assert.match(id, /globalThis\.crypto\.randomUUID\(\)/);
 });
