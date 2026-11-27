@@ -10,3 +10,7 @@ coverage/
 .log/
 .claude/skills/.env/skills.config.local.json
 .claude/skills/.env/bootstrap-state.json
+.mcp.json
+.claude/settings.local.json
+.claude/skills/.env/new-project-answers.json
+.claude/skills/.env/theme-source.txt

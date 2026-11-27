@@ -127,3 +127,19 @@ test('rule references are labeled as example paths', async () => {
     assert.doesNotMatch(text, /modules\/auth\/src\/app/, f);
   }
 });
+
+test('the README tells a fresh clone to create its env files, and a jwt clone to set JWT_SECRET', async () => {
+  await renderProjectFiles({ rootDir, answers: answers() });
+  const readme = await read('README.md');
+  assert.match(readme, /cp apps\/backend\/\.env\.example apps\/backend\/\.env/);
+  assert.match(readme, /cp apps\/frontend\/\.env\.example apps\/frontend\/\.env/);
+  assert.match(readme, /openssl rand -hex 32/);
+  assert.match(readme, /`\/new-project` generated `JWT_SECRET`/);
+});
+
+test('with auth none the README clone steps have no JWT_SECRET', async () => {
+  await renderProjectFiles({ rootDir, answers: answers({ auth: 'none' }) });
+  const readme = await read('README.md');
+  assert.match(readme, /cp apps\/backend\/\.env\.example apps\/backend\/\.env/);
+  assert.doesNotMatch(readme, /JWT|openssl/);
+});

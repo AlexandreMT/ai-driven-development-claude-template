@@ -4,7 +4,7 @@ import { promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { execFileSync, spawn } from 'node:child_process';
-import { loadSkillConfig, resolveNamespace } from '../../utils/resolve-skill-config.mjs';
+import { loadSkillConfig } from '../../utils/resolve-skill-config.mjs';
 import { requireProjectAnswer } from '../../utils/project-answers.mjs';
 import { packageManagerField } from './package-manager-field.mjs';
 import { buildEnvEntries, upsertEnvContent, KEEP_EXISTING_ENV_KEYS } from './env-entries.mjs';
@@ -15,6 +15,7 @@ import {
   decidedSpec,
   DECISION_EXIT_CODE,
   describeConflict,
+  ensureLegacyPeerDeps,
   ensureVersionCheck,
   planPackageTargets,
   planVersionGroups,
@@ -24,6 +25,9 @@ import {
   versionTable,
 } from '../../utils/version-check.mjs';
 import { BACKEND_PACKAGES, ROOT_DEV_PACKAGES } from './project-dependencies.mjs';
+import { PROJECT_GITIGNORE_LINES, withGitignoreLines } from './project-gitignore.mjs';
+import { scaffoldIntoPlace } from './scaffold-into-place.mjs';
+import { patchTurboTasks } from './turbo-tasks.mjs';
 
 let activeRunLogger = null;
 let activeRunOps = null;
@@ -39,14 +43,13 @@ const DEFAULT_PRETTIER_CONFIG = {
 
 function usage() {
   console.log(`Usage:
-  node project-init.mjs [--frontend-path apps/frontend] [--backend-path apps/backend] [--frontend-port 3000] [--backend-port 4000] [--scope @namespace] [--skip-global-nest]
+  node project-init.mjs [--frontend-path apps/frontend] [--backend-path apps/backend] [--frontend-port 3000] [--backend-port 4000] [--skip-global-nest]
 
 Examples:
   node project-init.mjs
   node project-init.mjs --frontend-path apps/frontend --backend-path apps/api
   node project-init.mjs --frontend-path apps/frontend --backend-path services/backend
   node project-init.mjs --frontend-port 3100 --backend-port 4100
-  node project-init.mjs --scope @namespace
   node project-init.mjs --skip-global-nest`);
 }
 
@@ -114,7 +117,6 @@ function parseArgs(argv, defaults) {
   let backendPort = defaults.backendPort;
   let frontendApiUrlEnvVar = defaults.frontendApiUrlEnvVar;
   let backendPortEnvVar = defaults.backendPortEnvVar;
-  let scope = '';
   let skipGlobalNest = false;
 
   for (let i = 0; i < argv.length; i += 1) {
@@ -195,14 +197,6 @@ function parseArgs(argv, defaults) {
       continue;
     }
 
-    if (arg === '--scope') {
-      const value = argv[i + 1];
-      if (!value) throw new Error('Missing value for --scope');
-      scope = value;
-      i += 1;
-      continue;
-    }
-
     throw new Error(`Unknown option: ${arg}`);
   }
 
@@ -217,7 +211,6 @@ function parseArgs(argv, defaults) {
     backendPort,
     frontendApiUrlEnvVar,
     backendPortEnvVar,
-    scope,
     skipGlobalNest,
   };
 }
@@ -364,7 +357,7 @@ async function scaffoldTurboStructureWithCreateTurbo(rootDir) {
 async function ensureTurboRoot(rootDir, scope) {
   const packagePath = path.join(rootDir, 'package.json');
   const turboPath = path.join(rootDir, 'turbo.json');
-  const repoName = `${scope || '@namespace'}/workspace`;
+  const repoName = `${scope}/workspace`;
   const requiredTurboPaths = [
     '.gitignore',
     '.npmrc',
@@ -733,11 +726,12 @@ async function ensureFrontendApp({ rootDir, frontendPath, frontendName, frontend
     note: 'frontend directory preparation',
   });
   console.log(`Creating Next.js app: ${frontendName}`);
-  await runCommand(
-    'npx',
-    ['create-next-app@latest', frontendName, '--yes', '--use-npm', '--src-dir', '--disable-git'],
-    frontendParentDir,
-  );
+  // Scaffolded in a temp folder and moved into place when done; the root install follows.
+  await scaffoldIntoPlace({
+    targetDir: frontendDir,
+    scaffold: (tempParent, leaf) =>
+      runCommand('npx', ['create-next-app@latest', leaf, '--yes', '--use-npm', '--src-dir', '--disable-git', '--skip-install'], tempParent),
+  });
   return true;
 }
 
@@ -762,7 +756,7 @@ async function ensureBackendApp({ rootDir, backendPath, backendName, backendPare
     }
   }
 
-  const nestCreateArgs = ['new', backendName, '--skip-git', '--package-manager', 'npm'];
+  const nestCreateArgs = (leaf) => ['new', leaf, '--skip-git', '--skip-install', '--package-manager', 'npm'];
 
   const hasNestCli = await commandExists('nest');
   if (!activeRunOps) {
@@ -771,13 +765,15 @@ async function ensureBackendApp({ rootDir, backendPath, backendName, backendPare
   await activeRunOps.ensureDir(backendParentDir, {
     note: 'backend directory preparation',
   });
-  if (hasNestCli) {
-    console.log(`Creating NestJS app with nest CLI: ${backendName}`);
-    await runCommand('nest', nestCreateArgs, backendParentDir);
-  } else {
-    console.log(`Creating NestJS app with npx: ${backendName}`);
-    await runCommand('npx', ['--yes', '@nestjs/cli@latest', ...nestCreateArgs], backendParentDir);
-  }
+  // Scaffolded in a temp folder and moved into place when done; the root install follows.
+  console.log(`Creating NestJS app with ${hasNestCli ? 'nest CLI' : 'npx'}: ${backendName}`);
+  await scaffoldIntoPlace({
+    targetDir: backendDir,
+    scaffold: (tempParent, leaf) =>
+      hasNestCli
+        ? runCommand('nest', nestCreateArgs(leaf), tempParent)
+        : runCommand('npx', ['--yes', '@nestjs/cli@latest', ...nestCreateArgs(leaf)], tempParent),
+  });
 
   return true;
 }
@@ -846,7 +842,7 @@ async function writeEnvFiles({
 async function patchRootPackageJson(rootDir, scope) {
   const packagePath = path.join(rootDir, 'package.json');
   const pkg = await readJson(packagePath);
-  const repoName = `${scope || '@namespace'}/workspace`;
+  const repoName = `${scope}/workspace`;
 
   if (!pkg.name || pkg.name === 'turbo-template') {
     pkg.name = repoName;
@@ -907,18 +903,16 @@ async function patchBackendPackageJson({ rootDir, backendPath }) {
 
 async function patchTurboJson(rootDir) {
   const turboPath = path.join(rootDir, 'turbo.json');
-  const turbo = await readJson(turboPath);
+  await writeJson(turboPath, patchTurboTasks(await readJson(turboPath)));
+}
 
-  turbo.tasks = turbo.tasks ?? {};
-  turbo.tasks.build = turbo.tasks.build ?? {};
-  turbo.tasks.build.outputs = ensureArrayValue(turbo.tasks.build.outputs, 'dist/**');
-
-  turbo.tasks.test = {
-    ...(turbo.tasks.test ?? {}),
-    cache: false,
-  };
-
-  await writeJson(turboPath, turbo);
+async function ensureProjectGitignore(rootDir) {
+  const gitignorePath = path.join(rootDir, '.gitignore');
+  const previous = (await pathExists(gitignorePath)) ? await fs.readFile(gitignorePath, 'utf8') : '';
+  const next = withGitignoreLines(previous, PROJECT_GITIGNORE_LINES);
+  if (next === previous) return false;
+  await activeRunOps.writeTextFile(gitignorePath, next, { ensureNewline: false, note: '.gitignore' });
+  return true;
 }
 
 async function patchBackendMain({ rootDir, backendPath, backendPort, backendPortEnvVar }) {
@@ -1187,15 +1181,10 @@ async function main() {
       backendPort,
       frontendApiUrlEnvVar,
       backendPortEnvVar,
-      scope: scopeArg,
       skipGlobalNest,
     } = parseArgs(process.argv.slice(2), skillConfig.defaults);
 
-    const { scope } = await resolveNamespace({
-      rootDir,
-      cliScope: scopeArg,
-      fallbackScope: skillConfig.defaults.namespace,
-    });
+    const scope = await requireProjectAnswer(rootDir, 'namespace');
 
     const frontendDir = path.join(rootDir, frontendPath);
     const backendDir = path.join(rootDir, backendPath);
@@ -1227,6 +1216,11 @@ async function main() {
     } else {
       console.log('TurboRepo already detected at current directory.');
       logger.step('TurboRepo structure already exists in the current directory.');
+    }
+
+    if (await ensureProjectGitignore(rootDir)) {
+      console.log(`.gitignore now ignores: ${PROJECT_GITIGNORE_LINES.join(', ')}`);
+      logger.step(`.gitignore keeps local files out of git: ${PROJECT_GITIGNORE_LINES.join(', ')}.`);
     }
 
     const removedDefaultApps = await removeDefaultTurboApps({
@@ -1291,6 +1285,13 @@ async function main() {
       logger.step('Namespace was already applied to workspace/frontend/backend.');
     }
 
+    // The apps were scaffolded without installing: one install at the root, as a workspace.
+    if (frontendCreated || backendCreated || !(await pathExists(path.join(rootDir, 'node_modules')))) {
+      console.log('Installing the workspace dependencies at the root...');
+      await runCommand('npm', ['install'], rootDir);
+      logger.step('Workspace dependencies installed at the root.');
+    }
+
     // The scaffold is in place: resolve and check the versions of every package the kit adds,
     // against the scaffold and each other, before anything is installed.
     const versions = await ensureVersionCheck({
@@ -1310,6 +1311,10 @@ async function main() {
       return DECISION_EXIT_CODE;
     }
     logger.step(`Versions checked (${VERSION_CHECK_PATH}).`);
+    if (await ensureLegacyPeerDeps(rootDir, versions)) {
+      console.log('A force-latest decision keeps a peer conflict: legacy-peer-deps=true written to .npmrc.');
+      logger.risk('legacy-peer-deps=true written to .npmrc (force-latest decision): npm no longer checks peer dependencies in this project.');
+    }
 
     for (const depName of ROOT_DEV_PACKAGES) {
       const installed = await ensureDependency({
@@ -1361,7 +1366,7 @@ async function main() {
     });
     if (backendPackagePatchResult.updated) {
       console.log(`Updated ${backendPath}/package.json`);
-      logger.step(`${backendPath}/package.json atualizado.`);
+      logger.step(`${backendPath}/package.json updated.`);
     } else if (backendPackagePatchResult.skipped) {
       console.log(`Skipped ${backendPath}/package.json (file not found).`);
       logger.step(`${backendPath}/package.json skipped (file missing).`);
@@ -1371,7 +1376,7 @@ async function main() {
     }
 
     await patchTurboJson(rootDir);
-    logger.step('turbo.json atualizado incrementalmente.');
+    logger.step('turbo.json updated incrementally.');
 
     const frontendConfigPatchResult = await patchFrontendNextConfig({
       rootDir,
@@ -1398,7 +1403,7 @@ async function main() {
     });
     if (mainPatchResult.updated) {
       console.log(`Updated ${backendPath}/src/main.ts`);
-      logger.step(`${backendPath}/src/main.ts atualizado (dotenv/cors/porta).`);
+      logger.step(`${backendPath}/src/main.ts updated (dotenv/cors/port).`);
     } else if (mainPatchResult.skipped) {
       console.log(`Skipped ${backendPath}/src/main.ts (file not found).`);
       logger.step(`${backendPath}/src/main.ts skipped (file missing).`);

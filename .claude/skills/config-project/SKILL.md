@@ -16,14 +16,16 @@ It then creates the frontend/backend only when needed, applies the namespace fro
 1. Read defaults (`namespace`, `frontendAppPath`, `backendAppPath`, `frontendPort`, `backendPort`, env var names) from `skills.config.json`.
 2. Detect gaps in the Turbo structure; when needed, run `npx create-turbo@latest` and copy only missing files/folders (`packages/eslint-config`, `packages/typescript-config`, `.gitignore`, `.npmrc`, base configs).
 3. Remove the default Turbo projects (`apps/docs`, `apps/web`, `packages/ui`) when they are still the untouched template.
-4. Create the frontend with `create-next-app --src-dir` only if `frontendAppPath` is not yet a Next.js app.
-5. Create the backend with `nest new --skip-git` only if `backendAppPath` is not yet a NestJS app.
-6. Apply the namespace to every workspace project (`apps/*`, `modules/*`, `packages/*`), using `namespace` from the config (or `--scope`).
+4. Create the frontend with `create-next-app --src-dir --skip-install` only if `frontendAppPath` is not yet a Next.js app.
+5. Create the backend with `nest new --skip-git --skip-install` only if `backendAppPath` is not yet a NestJS app. Both scaffolders run in a temp folder, and the app is moved into place only when its scaffolder finished, so an interrupted run leaves no partial app.
+6. Apply the namespace to every workspace project (`apps/*`, `modules/*`, `packages/*`), using the `namespace` answer stored by `/new-project` (the script fails when it is not set; it never guesses). Then run `npm install` once at the root.
+   The root `.gitignore` gets `.mcp.json`, `.claude/settings.local.json` and the answer files `/new-project` and `config-theme` write as tool input.
 7. Check the versions before installing anything (`.claude/skills/.env/version-check.json`). What the scaffolders installed is the project's scaffold: it is recorded and never questioned or changed. Every package the kit adds takes its latest stable release, and `peerDependencies` are checked both ways inside each workspace. While a conflict is undecided, the script prints it and exits 4. `/new-project` asks the user and runs it again; the re-run resumes idempotently and re-checks the versions the decisions changed.
+   A `force-latest` decision writes `legacy-peer-deps=true` to the root `.npmrc` (other lines stay), so npm installs the pair it keeps.
 8. Install only missing dependencies (`turbo`, `ts-node`, `prettier` at the root; `dotenv` in the backend) at the decided versions.
-9. Update the root `package.json`, ensure a root `.prettierrc`, and update `turbo.json` incrementally.
+9. Update the root `package.json`, ensure a root `.prettierrc`, and update `turbo.json` incrementally (`dev` depends on `^build`, so a fresh clone builds `packages/shared` before the apps start).
 10. Ensure `images.remotePatterns` in the frontend `next.config.ts|js|mjs` allows remote images over `http` and `https` with `hostname: "**"`.
-11. Upsert frontend/backend `.env` and `.env.example` (extra keys are kept). `JWT_SECRET` is written only when `auth` is `jwt` (random secret in `.env`, placeholder in `.env.example`); an existing value is never rotated. The script needs the `/new-project` answers and fails before changing anything if `auth` is not set.
+11. Upsert frontend/backend `.env` and `.env.example` (extra keys are kept). `DATABASE_URL` is left to `config-prisma`, which picks the Postgres host port. `JWT_SECRET` is written only when `auth` is `jwt` (random secret in `.env`, placeholder in `.env.example`); an existing value is never rotated. The script needs the `/new-project` answers and fails before changing anything if `auth` is not set.
 12. Patch the backend `main.ts` incrementally (`dotenv/config`, `app.enableCors()`, port from `backendPortEnvVar`).
 13. Format the project with `npm run format` at the repository root.
 
@@ -49,9 +51,6 @@ node .claude/skills/config-project/scripts/project-init.mjs \
 node .claude/skills/config-project/scripts/project-init.mjs \
   --frontend-api-env-var NEXT_PUBLIC_API_URL \
   --backend-port-env-var PORT
-
-# Override the namespace
-node .claude/skills/config-project/scripts/project-init.mjs --scope @namespace
 ```
 
 ## Resources

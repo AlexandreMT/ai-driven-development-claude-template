@@ -9,8 +9,8 @@ Standardize the bootstrap of a TurboRepo monorepo with:
 
 Defaults come from `skills.config.json`:
 
-- `namespace` (this repo's config: `@literaclubs`; last-resort default: `@namespace`)
-- `frontendAppPath` (script default: `apps/frontend`; this repo's config: `apps/frontend`)
+- `namespace` (the `/new-project` answer, `@<slug>`, for example `@myproject`; the script fails when it is not set and never guesses)
+- `frontendAppPath` (default: `apps/frontend`)
 - `backendAppPath` (default: `apps/backend`)
 - `frontendPort` (default: `3000`)
 - `backendPort` (default: `4000`)
@@ -28,12 +28,16 @@ Defaults come from `skills.config.json`:
    - any other missing default structure
    - when `.git` already exists at the root, the scaffold runs with `--no-git`
 3. Before creating the custom apps, remove the default Turbo projects (`apps/docs`, `apps/web` and `packages/ui`) when they are detected as the untouched template.
-4. Create `<frontendAppPath>` with `npx create-next-app@latest <frontendName> --yes --use-npm --src-dir` only if the Next.js app does not exist yet.
-5. Create `<backendAppPath>` with `nest new <backendName> --skip-git --package-manager npm` (fallback `npx @nestjs/cli@latest`) only if the NestJS app does not exist yet.
+4. Create `<frontendAppPath>` with `npx create-next-app@latest <frontendName> --yes --use-npm --src-dir --disable-git --skip-install` only if the Next.js app does not exist yet.
+5. Create `<backendAppPath>` with `nest new <backendName> --skip-git --skip-install --package-manager npm` (fallback `npx @nestjs/cli@latest`) only if the NestJS app does not exist yet.
+   Both scaffolders run in a temp folder; the finished app is moved into place in one rename (through a staging folder next to it across file systems). An interrupted scaffolder leaves no partial app.
 6. Ensure every workspace project (`apps/*`, `modules/*`, `packages/*`) is named with the namespace:
    - frontend: `<namespace>/<frontendName>`
    - backend: `<namespace>/<backendName>`
+   Then `npm install` runs once at the root (when an app was created or the root has no `node_modules`).
+   The root `.gitignore` gets `.mcp.json`, `.claude/settings.local.json`, `.claude/skills/.env/new-project-answers.json` and `.claude/skills/.env/theme-source.txt` when missing.
 7. Check the versions before any kit install. Record what the scaffolders installed in the root, frontend and backend workspaces as the scaffold: the version in `node_modules`, else the newest release of the declared range. These packages are never questioned or changed. Then resolve every package the kit adds (`planPackageTargets`) to its latest stable release and check `peerDependencies` inside each workspace: kit against kit, kit against scaffold, and scaffold against kit. The table goes to `.claude/skills/.env/version-check.json`. While a conflict is undecided, the script prints it and exits 4, and `/new-project` asks the user. A re-run resumes idempotently and re-checks the versions the decisions changed.
+   A `force-latest` decision writes `legacy-peer-deps=true` to the root `.npmrc`, keeping its other lines.
 8. Install only missing dependencies, each as `name@<decided version>` from that table (a missing entry fails the run):
    - root: `turbo`, `ts-node`, `prettier` (dev dependencies), when the scaffold has not declared them
    - backend: `dotenv`
@@ -48,6 +52,7 @@ Defaults come from `skills.config.json`:
 11. Update `turbo.json`:
     - `tasks.test.cache = false`
     - `tasks.build.outputs` containing `dist/**`
+    - `tasks.dev.dependsOn` containing `^build` (still `persistent: true`, `cache: false`), so a fresh clone builds the workspace packages before the apps start
 12. Update `<frontendAppPath>/next.config.ts|js|mjs` incrementally so that `images.remotePatterns` has `https` and `http` rules with `hostname: "**"`.
 13. Upsert env files (extra keys are kept):
     - `<frontendAppPath>/.env` and `.env.example`:
@@ -55,7 +60,7 @@ Defaults come from `skills.config.json`:
       - `PORT=<frontendPort>`
     - `<backendAppPath>/.env` and `.env.example`:
       - `<backendPortEnvVar>=<backendPort>`
-      - `DATABASE_URL`
+      - `DATABASE_URL` is written by `config-prisma` (it picks the Postgres host port)
       - `JWT_SECRET` only when the `auth` answer is `jwt` (random 64-hex secret in `.env`, `"YOUR_SECRET_HERE"` in `.env.example`); never written for `none`
 14. Update `<backendAppPath>/src/main.ts` incrementally with:
     - `import "dotenv/config"`

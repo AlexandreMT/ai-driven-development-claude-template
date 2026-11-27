@@ -4,12 +4,25 @@ TurboRepo monorepo with a Next.js frontend, a NestJS backend (Prisma + Postgres)
 
 ## Getting started
 
+On the machine where `/new-project` ran, the env files already exist:
+
 ```bash
 npm install
 npm run dev
 ```
 
-`npm run dev` starts Postgres through Docker Compose, then the frontend (http://localhost:3000) and the backend (http://localhost:4000).
+On a fresh clone, create them first (they are not committed):
+
+```bash
+cp apps/backend/.env.example apps/backend/.env
+cp apps/frontend/.env.example apps/frontend/.env
+```
+<!-- if:auth=jwt -->
+
+Then set `JWT_SECRET` in `apps/backend/.env` to a random value, for example the output of `openssl rand -hex 32`. The backend refuses to start without it.
+<!-- endif -->
+
+`npm run dev` starts Postgres through Docker Compose, builds the shared packages, then starts the frontend (http://localhost:3000) and the backend (http://localhost:4000). The Postgres host port is in `apps/backend/docker-compose.yml` and `DATABASE_URL`; when 5432 is taken on your machine, change both.
 
 ## Layout
 
@@ -25,7 +38,7 @@ UI languages: __LOCALES__ (default: __DEFAULT_LOCALE__). Messages live in `apps/
 
 ## Authentication
 
-The backend protects every route with a JWT guard; open routes are marked `@Public()`. Set `JWT_SECRET` in the backend env file.
+The backend protects every route with a JWT guard; open routes are marked `@Public()`. `/new-project` generated `JWT_SECRET` in `apps/backend/.env` on the machine that created the project; every clone sets its own (see Getting started).
 <!-- endif -->
 
 ## Scripts

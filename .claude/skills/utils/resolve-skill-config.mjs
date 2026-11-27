@@ -22,13 +22,6 @@ function isRecord(value) {
   return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
 }
 
-function normalizeScope(scope) {
-  if (typeof scope !== 'string') return '';
-  const trimmed = scope.trim();
-  if (!trimmed) return '';
-  return trimmed.startsWith('@') ? trimmed : `@${trimmed}`;
-}
-
 function normalizeRelativePath(value, fallback, fieldName) {
   if (typeof value !== 'string') return fallback;
   const trimmed = value.trim();
@@ -250,31 +243,3 @@ export async function resolveSkillPaths(rootDir) {
     config,
   };
 }
-
-export async function resolveNamespace({ rootDir, cliScope = '', fallbackScope = '' }) {
-  const cli = normalizeScope(cliScope);
-  if (cli) {
-    return { scope: cli, source: 'cli' };
-  }
-
-  const env = normalizeScope(process.env.PROJECT_NAMESPACE || process.env.SKILLS_NAMESPACE || '');
-  if (env) {
-    return { scope: env, source: 'env' };
-  }
-
-  const config = await loadSkillConfig(rootDir);
-  const configScope = normalizeScope(config.defaults.namespace);
-  if (configScope) {
-    const source = config.raw.local ? 'local-config' : 'repo-config';
-    return { scope: configScope, source };
-  }
-
-  const fallback = normalizeScope(fallbackScope);
-  if (fallback) {
-    return { scope: fallback, source: 'fallback' };
-  }
-
-  return { scope: '@namespace', source: 'default' };
-}
-
-export { normalizeScope };
