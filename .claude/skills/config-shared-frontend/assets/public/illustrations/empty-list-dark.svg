@@ -1,0 +1,18 @@
+<svg viewBox="0 0 1200 700" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <!-- Neutral grays at partial opacity, readable on a dark or a light background. -->
+  <rect x="300" y="110" width="600" height="480" rx="36" fill="#808080" fill-opacity="0.08" stroke="#808080" stroke-opacity="0.35" stroke-width="3"/>
+  <rect x="350" y="160" width="500" height="28" rx="14" fill="#808080" fill-opacity="0.3"/>
+  <g stroke="#808080" stroke-opacity="0.35" stroke-width="3" stroke-dasharray="14 12">
+    <rect x="350" y="230" width="500" height="80" rx="18"/>
+    <rect x="350" y="340" width="500" height="80" rx="18"/>
+    <rect x="350" y="450" width="500" height="80" rx="18"/>
+  </g>
+  <g fill="#808080" fill-opacity="0.18">
+    <circle cx="395" cy="270" r="18"/>
+    <circle cx="395" cy="380" r="18"/>
+    <circle cx="395" cy="490" r="18"/>
+    <rect x="430" y="260" width="220" height="20" rx="10"/>
+    <rect x="430" y="370" width="180" height="20" rx="10"/>
+    <rect x="430" y="480" width="250" height="20" rx="10"/>
+  </g>
+</svg>

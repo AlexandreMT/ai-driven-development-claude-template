@@ -134,3 +134,17 @@ test('nothing is installed when the frontend declares every UI package', async (
     await fs.rm(rootDir, { recursive: true, force: true });
   }
 });
+
+test('every illustration a shared asset references ships in public/illustrations', async () => {
+  const { readdir, readFile: readText } = await import('node:fs/promises');
+  const { join } = await import('node:path');
+  const root = new URL('../assets/', import.meta.url).pathname;
+  const walk = async (dir) =>
+    (await Promise.all((await readdir(dir, { withFileTypes: true })).map((e) => (e.isDirectory() ? walk(join(dir, e.name)) : [join(dir, e.name)])))).flat();
+  const shipped = new Set((await readdir(join(root, 'public/illustrations'))).map((name) => `/illustrations/${name}`));
+  for (const file of (await walk(root)).filter((f) => f.endsWith('.tsx'))) {
+    for (const [ref] of (await readText(file, 'utf8')).matchAll(/\/illustrations\/[\w.-]+\.svg/g)) {
+      assert.ok(shipped.has(ref), `${file} references ${ref}, which is not shipped`);
+    }
+  }
+});
