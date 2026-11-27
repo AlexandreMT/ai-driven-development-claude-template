@@ -15,11 +15,11 @@ Every Value Object has a `private` constructor, `create` (throws via `validator.
 `tryCreate` throws an exception with a free-text message.
 
 ```ts
-public static tryCreate(value: number): Result<ClosingDay> {
+public static tryCreate(value: number): Result<ReminderDay> {
   if (value < 1 || value > 31) {
-    throw new Error('Closing day must be between 1 and 31');
+    throw new Error('Reminder day must be between 1 and 31');
   }
-  return Result.ok(new ClosingDay(value));
+  return Result.ok(new ReminderDay(value));
 }
 ```
 
@@ -28,17 +28,17 @@ public static tryCreate(value: number): Result<ClosingDay> {
 The failure becomes `Result.fail` with a stable code declared on the class.
 
 ```ts
-private static readonly CLOSING_DAY_OUT_OF_RANGE = 'CLOSING_DAY_OUT_OF_RANGE';
+private static readonly REMINDER_DAY_OUT_OF_RANGE = 'REMINDER_DAY_OUT_OF_RANGE';
 
-public static tryCreate(value: number, config?: ValueObjectConfig): Result<ClosingDay> {
+public static tryCreate(value: number, config?: ValueObjectConfig): Result<ReminderDay> {
   if (value < 1 || value > 31) {
-    return Result.fail(ClosingDay.CLOSING_DAY_OUT_OF_RANGE);
+    return Result.fail(ReminderDay.REMINDER_DAY_OUT_OF_RANGE);
   }
-  return Result.ok(new ClosingDay(value, config));
+  return Result.ok(new ReminderDay(value, config));
 }
 ```
 
 ## Reference
 
-- `modules/credit-card/src/credit-card/model/closing-day.vo.ts`
+- `modules/project/src/project/model/reminder-day.vo.ts`
 - `packages/shared/src/base/vo.ts`

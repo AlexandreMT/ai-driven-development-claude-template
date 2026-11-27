@@ -15,9 +15,9 @@ Production code stays in `modules/<module>/src/**` and everything test-only goes
 The fake and the test are placed next to the use case, inside `src`.
 
 ```text
-modules/account/src/account/use-case/save-account.use-case.ts
-modules/account/src/account/use-case/save-account.use-case.test.ts
-modules/account/src/account/use-case/in-memory-account.repository.ts
+modules/project/src/project/use-case/save-project.use-case.ts
+modules/project/src/project/use-case/save-project.use-case.test.ts
+modules/project/src/project/use-case/in-memory-project.repository.ts
 ```
 
 ## Correct
@@ -25,20 +25,20 @@ modules/account/src/account/use-case/in-memory-account.repository.ts
 Tests live in `test/`, and fakes live in `test/mock/`, implementing the contract from `src`.
 
 ```text
-modules/account/src/account/use-case/save-account.use-case.ts
-modules/account/test/save-account.use-case.test.ts
-modules/account/test/mock/in-memory-account.repository.ts
+modules/project/src/project/use-case/save-project.use-case.ts
+modules/project/test/save-project.use-case.test.ts
+modules/project/test/mock/in-memory-project.repository.ts
 ```
 
 ```ts
-// test/mock/in-memory-account.repository.ts
-export class InMemoryAccountRepository implements AccountRepository {
-  private readonly items = new Map<string, Account>();
+// test/mock/in-memory-project.repository.ts
+export class InMemoryProjectRepository implements ProjectRepository {
+  private readonly items = new Map<string, Project>();
   // ...
 }
 ```
 
 ## Reference
 
-- `modules/account/test/`
-- `modules/transaction/test/mock/`
+- `modules/project/test/`
+- `modules/task/test/mock/`

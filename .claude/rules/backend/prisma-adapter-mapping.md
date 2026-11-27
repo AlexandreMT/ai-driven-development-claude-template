@@ -14,9 +14,9 @@ A `*.prisma.ts` file implements the module's contracts (repository and `*Query`)
 The method returns the Prisma row as if it were the entity, and a database failure throws.
 
 ```ts
-async findById(id: string): Promise<Result<Account | null>> {
-  const row = await this.prisma.client.account.findUnique({ where: { id } });
-  return Result.ok(row as unknown as Account);
+async findById(id: string): Promise<Result<Project | null>> {
+  const row = await this.prisma.client.project.findUnique({ where: { id } });
+  return Result.ok(row as unknown as Project);
 }
 ```
 
@@ -25,19 +25,19 @@ async findById(id: string): Promise<Result<Account | null>> {
 The row goes through `toDomain`, which revalidates with `tryCreate`, and the database call is inside `Result.tryAsync`.
 
 ```ts
-function toDomain(row: AccountRow): Result<Account> {
-  return Account.tryCreate({ ...row, description: row.description ?? undefined, type: row.type as AccountType });
+function toDomain(row: ProjectRow): Result<Project> {
+  return Project.tryCreate({ ...row, description: row.description ?? undefined, type: row.type as ProjectType });
 }
 
-async findById(id: string): Promise<Result<Account | null>> {
+async findById(id: string): Promise<Result<Project | null>> {
   return Result.tryAsync(async () => {
-    const row = await this.prisma.client.account.findUnique({ where: { id } });
-    return row ? toDomain(row as AccountRow) : Result.ok(null);
+    const row = await this.prisma.client.project.findUnique({ where: { id } });
+    return row ? toDomain(row as ProjectRow) : Result.ok(null);
   });
 }
 ```
 
 ## Reference
 
-- `apps/backend/src/modules/account/account.prisma.ts`
+- `apps/backend/src/modules/project/project.prisma.ts`
 - `packages/shared/src/base/result.ts` (`tryAsync`)

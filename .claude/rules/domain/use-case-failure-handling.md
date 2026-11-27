@@ -14,13 +14,13 @@ paths:
 The use case reads `.instance` without checking for failure and throws a loose string the controller cannot map.
 
 ```ts
-async execute(input: SaveAccountInput): Promise<Result<void>> {
-  const existing = (await this.accountRepository.findById(input.id)).instance;
+async execute(input: SaveProjectInput): Promise<Result<void>> {
+  const existing = (await this.projectRepository.findById(input.id)).instance;
   if (existing && existing.userId !== input.userId) {
     throw new Error('Not allowed');
   }
-  const account = Account.tryCreate({ ...input, isActive: true }).instance;
-  return this.accountRepository.save(account);
+  const project = Project.tryCreate({ ...input, isActive: true }).instance;
+  return this.projectRepository.save(project);
 }
 ```
 
@@ -29,21 +29,21 @@ async execute(input: SaveAccountInput): Promise<Result<void>> {
 Every `Result` is checked, and failures come out as `Result.fail` with an exported code.
 
 ```ts
-export const SaveAccountErrors = { UNAUTHORIZED: 'UNAUTHORIZED' } as const;
+export const SaveProjectErrors = { UNAUTHORIZED: 'UNAUTHORIZED' } as const;
 
-async execute(input: SaveAccountInput): Promise<Result<void>> {
-  const existingResult = await this.accountRepository.findById(input.id);
+async execute(input: SaveProjectInput): Promise<Result<void>> {
+  const existingResult = await this.projectRepository.findById(input.id);
   if (existingResult.isFailure) return Result.fail(existingResult.errors!);
   const existing = existingResult.instance;
-  if (existing && existing.userId !== input.userId) return Result.fail(SaveAccountErrors.UNAUTHORIZED);
+  if (existing && existing.userId !== input.userId) return Result.fail(SaveProjectErrors.UNAUTHORIZED);
 
-  const accountResult = Account.tryCreate({ ...input, isActive: true });
-  if (accountResult.isFailure) return Result.fail(accountResult.errors!);
-  return this.accountRepository.save(accountResult.instance);
+  const projectResult = Project.tryCreate({ ...input, isActive: true });
+  if (projectResult.isFailure) return Result.fail(projectResult.errors!);
+  return this.projectRepository.save(projectResult.instance);
 }
 ```
 
 ## Reference
 
-- `modules/account/src/account/use-case/save-account.use-case.ts`
+- `modules/project/src/project/use-case/save-project.use-case.ts`
 - `modules/auth/src/app/use-case/create-user.use-case.ts` (`Result.tryAsync` style)

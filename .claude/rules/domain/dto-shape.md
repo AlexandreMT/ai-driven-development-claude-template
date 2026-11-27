@@ -14,11 +14,11 @@ A DTO is a plain `type` holding only serializable data for whoever consumes it (
 The DTO reuses the entity class and a Prisma-generated type.
 
 ```ts
-import type { Account as AccountRow } from '@prisma/client';
-import { Account } from '../model';
+import type { Project as ProjectRow } from '@prisma/client';
+import { Project } from '../model';
 
-export type AccountDTO = Account;
-export type AccountListDTO = { items: AccountRow[]; total: number };
+export type ProjectDTO = Project;
+export type ProjectListDTO = { items: ProjectRow[]; total: number };
 ```
 
 ## Correct
@@ -26,13 +26,13 @@ export type AccountListDTO = { items: AccountRow[]; total: number };
 The DTO is a plain type that describes only what the consumer receives.
 
 ```ts
-import { AccountType } from '../model/account-type.enum';
+import { ProjectType } from '../model/project-type.enum';
 
-export type AccountDTO = {
+export type ProjectDTO = {
   id: string;
   userId: string;
   name: string;
-  type: AccountType;
+  type: ProjectType;
   color?: string;
   isActive: boolean;
   createdAt: Date;
@@ -42,5 +42,5 @@ export type AccountDTO = {
 
 ## Reference
 
-- `modules/account/src/account/dto/account.dto.ts`
-- `modules/category/src/category/dto/category.dto.ts`
+- `modules/project/src/project/dto/project.dto.ts`
+- `modules/task/src/task/dto/task.dto.ts`

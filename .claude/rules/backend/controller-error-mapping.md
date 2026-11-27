@@ -15,10 +15,10 @@ The controller checks the duplicate itself, calls Prisma directly, and answers 5
 
 ```ts
 @Post()
-async create(@Body() body: SaveAccountBody, @CurrentUser() user: AuthUser) {
-  const dup = await this.prisma.client.account.findFirst({ where: { name: body.name, userId: user.id } });
+async create(@Body() body: SaveProjectBody, @CurrentUser() user: AuthUser) {
+  const dup = await this.prisma.client.project.findFirst({ where: { name: body.name, userId: user.id } });
   if (dup) throw new Error('duplicate');
-  const result = await new SaveAccount(this.accountPrisma).execute({ id: randomUUID(), userId: user.id, ...body });
+  const result = await new SaveProject(this.projectPrisma).execute({ id: randomUUID(), userId: user.id, ...body });
   if (result.isFailure) throw new InternalServerErrorException();
   return { success: true };
 }
@@ -31,12 +31,12 @@ The rule lives in the use case. The controller only translates the code to a sta
 ```ts
 @Post()
 @HttpCode(HttpStatus.CREATED)
-async create(@Body() body: SaveAccountBody, @CurrentUser() user: AuthUser) {
-  const result = await new SaveAccount(this.accountPrisma).execute({ id: randomUUID(), userId: user.id, ...body });
+async create(@Body() body: SaveProjectBody, @CurrentUser() user: AuthUser) {
+  const result = await new SaveProject(this.projectPrisma).execute({ id: randomUUID(), userId: user.id, ...body });
   if (result.isFailure) {
     const errors = result.errors ?? [];
-    if (errors.includes(SaveAccountErrors.ACCOUNT_NAME_ALREADY_EXISTS)) {
-      throw new BadRequestException(SaveAccountErrors.ACCOUNT_NAME_ALREADY_EXISTS);
+    if (errors.includes(SaveProjectErrors.PROJECT_NAME_ALREADY_EXISTS)) {
+      throw new BadRequestException(SaveProjectErrors.PROJECT_NAME_ALREADY_EXISTS);
     }
     throw new BadRequestException(errors);
   }
@@ -46,4 +46,4 @@ async create(@Body() body: SaveAccountBody, @CurrentUser() user: AuthUser) {
 
 ## Reference
 
-- `apps/backend/src/modules/account/account.controller.ts`
+- `apps/backend/src/modules/project/project.controller.ts`

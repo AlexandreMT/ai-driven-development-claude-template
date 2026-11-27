@@ -15,10 +15,10 @@ The model is added to `schema.prisma`, with camelCase columns and no table mappi
 
 ```prisma
 // apps/backend/prisma/schema.prisma
-model Goal {
+model Milestone {
   id        String   @id
   userId    String
-  targetAmount Decimal
+  targetCount Int
   createdAt DateTime @default(now())
 }
 ```
@@ -28,18 +28,18 @@ model Goal {
 The model goes in the module's file, with `@map` on columns and `@@map` on the table.
 
 ```prisma
-// apps/backend/prisma/models/goal.model.prisma
-model Goal {
-  id           String    @id
-  userId       String    @map("user_id")
-  targetAmount Decimal   @map("target_amount")
-  createdAt    DateTime  @default(now()) @map("created_at")
-  deletedAt    DateTime? @map("deleted_at")
+// apps/backend/prisma/models/milestone.model.prisma
+model Milestone {
+  id          String    @id
+  userId      String    @map("user_id")
+  targetCount Int       @map("target_count")
+  createdAt   DateTime  @default(now()) @map("created_at")
+  deletedAt   DateTime? @map("deleted_at")
 
-  @@map("goal")
+  @@map("milestone")
 }
 ```
 
 ## Reference
 
-- `apps/backend/prisma/models/account.model.prisma`
+- `apps/backend/prisma/models/project.model.prisma`

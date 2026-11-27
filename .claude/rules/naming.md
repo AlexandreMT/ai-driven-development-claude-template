@@ -16,9 +16,9 @@ Folders, files, classes, types, and identifiers are in English, even when the bu
 The names are in Portuguese, and the file has no role suffix, so no rule picks it up.
 
 ```text
-modules/conta/src/conta/model/Conta.ts
-modules/conta/src/conta/use-case/salvarConta.ts
-apps/frontend/src/modules/conta/components/FormularioConta.tsx
+modules/projeto/src/projeto/model/Projeto.ts
+modules/projeto/src/projeto/use-case/salvarProjeto.ts
+apps/frontend/src/modules/projeto/components/FormularioProjeto.tsx
 ```
 
 ## Correct
@@ -26,7 +26,7 @@ apps/frontend/src/modules/conta/components/FormularioConta.tsx
 The names are in English, kebab-case, with a role suffix.
 
 ```text
-modules/account/src/account/model/account.entity.ts
-modules/account/src/account/use-case/save-account.use-case.ts
-apps/frontend/src/modules/account/components/account-form.component.tsx
+modules/project/src/project/model/project.entity.ts
+modules/project/src/project/use-case/save-project.use-case.ts
+apps/frontend/src/modules/project/components/project-form.component.tsx
 ```

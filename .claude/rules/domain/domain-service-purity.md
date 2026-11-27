@@ -14,12 +14,12 @@ A `*.service.ts` inside `modules/*/src` holds a business rule that does not fit 
 The service injects a repository and reads the clock itself.
 
 ```ts
-export class StatementFilterPolicy {
-  constructor(private readonly transactions: TransactionRepository) {}
+export class TaskFilterPolicy {
+  constructor(private readonly tasks: TaskRepository) {}
 
-  async matchesToday(id: string, filters: StatementFilters): Promise<boolean> {
-    const entry = (await this.transactions.findById(id)).instance;
-    return entry.date <= new Date() && entry.direction === filters.direction;
+  async matchesToday(id: string, filters: TaskFilters): Promise<boolean> {
+    const entry = (await this.tasks.findById(id)).instance;
+    return entry.dueDate <= new Date() && entry.status === filters.status;
   }
 }
 ```
@@ -29,10 +29,10 @@ export class StatementFilterPolicy {
 The service gets the data and returns a value. Fetching is the use case's job.
 
 ```ts
-export class StatementFilterPolicy {
-  static matches(entry: StatementEntryDTO, filters: StatementFilters): boolean {
-    if (filters.direction && entry.direction !== filters.direction) return false;
-    if (filters.accountId && entry.accountId !== filters.accountId) return false;
+export class TaskFilterPolicy {
+  static matches(entry: TaskDTO, filters: TaskFilters): boolean {
+    if (filters.status && entry.status !== filters.status) return false;
+    if (filters.projectId && entry.projectId !== filters.projectId) return false;
     return true;
   }
 }
@@ -40,5 +40,5 @@ export class StatementFilterPolicy {
 
 ## Reference
 
-- `modules/transaction/src/monthly-statement/model/statement-filter-policy.service.ts`
-- `modules/transaction/src/report/model/cash-flow-accumulator.service.ts`
+- `modules/task/src/task/model/task-filter-policy.service.ts`
+- `modules/task/src/progress/model/weekly-progress-accumulator.service.ts`

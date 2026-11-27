@@ -1,0 +1,37 @@
+# __DISPLAY_NAME__
+
+Reference card for this repository. The working conventions live in `.claude/rules` (path-scoped, loaded when matching files are touched).
+
+## Stack
+
+TurboRepo monorepo: Next.js (App Router, `src/`) with Tailwind v4 and next-intl (no locale routing), NestJS 11, Prisma 7 + Postgres 16 (Docker Compose), Jest.
+
+## Paths
+
+- `apps/frontend`: Next.js app
+- `apps/backend`: NestJS API and Prisma (`apps/backend/prisma`)
+- `packages/shared`: shared kernel, package `__NAMESPACE__/shared`
+- `modules/*`: domain modules (entities, value objects, use cases, tests)
+
+## Commands
+
+- `npm run dev`: starts Postgres via Docker and both apps
+- `npm run build`
+- `npm test`
+- `npm --workspace apps/backend run prisma:generate`
+
+## Project settings
+
+- UI languages: __LOCALES__ (default: __DEFAULT_LOCALE__); all UI text lives in `apps/frontend/messages/<locale>.json`
+- Auth: __AUTH__
+<!-- if:auth=jwt -->
+- JWT auth is global in the backend (`apps/backend/src/shared`); see `.claude/rules/backend/controller-auth.md`
+<!-- endif -->
+
+## Skills
+
+- `config-new-module`: new full-stack module (domain package, Nest module with Prisma model, frontend module)
+- `module-aggregate`: new aggregate inside an existing domain module
+- `create-rule`: turn a repeated mistake into a `.claude/rules` file
+- `config-i18n --add <locale>`: add a UI language
+- `config-theme`: re-derive the theme

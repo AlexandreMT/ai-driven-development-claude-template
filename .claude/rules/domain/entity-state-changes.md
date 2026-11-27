@@ -15,11 +15,11 @@ Entities have no setters and no mutable fields. A meaningful state transition is
 The use case mutates the entity's `props` and decides on its own what a soft delete is.
 
 ```ts
-// delete-account.use-case.ts
-const account = existingResult.instance;
-(account as any).props.deletedAt = new Date();
-(account as any).props.isActive = false;
-return this.accountRepository.save(account);
+// delete-project.use-case.ts
+const project = existingResult.instance;
+(project as any).props.deletedAt = new Date();
+(project as any).props.isActive = false;
+return this.projectRepository.save(project);
 ```
 
 ## Correct
@@ -27,17 +27,17 @@ return this.accountRepository.save(account);
 The entity exposes the transition. The use case only calls it and handles the `Result`.
 
 ```ts
-// account.entity.ts
-softDelete(): Result<Account> {
+// project.entity.ts
+softDelete(): Result<Project> {
   return this.cloneWith({ deletedAt: new Date() });
 }
 
-// delete-account.use-case.ts
-const deleted = account.softDelete();
+// delete-project.use-case.ts
+const deleted = project.softDelete();
 if (deleted.isFailure) return Result.fail(deleted.errors!);
-return this.accountRepository.save(deleted.instance);
+return this.projectRepository.save(deleted.instance);
 ```
 
 ## Reference
 
-- `modules/account/src/account/use-case/delete-account.use-case.ts`
+- `modules/project/src/project/use-case/delete-project.use-case.ts`

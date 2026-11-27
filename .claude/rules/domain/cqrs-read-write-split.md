@@ -15,10 +15,10 @@ Reads for the API or the frontend (listings, pagination, filters, reports) go th
 The repository gets a method that returns a paginated DTO.
 
 ```ts
-export interface AccountRepository {
-  save(account: Account): Promise<Result<void>>;
-  findById(id: string): Promise<Result<Account | null>>;
-  listByUser(userId: string, page: number): Promise<Result<AccountDTO[]>>;
+export interface ProjectRepository {
+  save(project: Project): Promise<Result<void>>;
+  findById(id: string): Promise<Result<Project | null>>;
+  listByUser(userId: string, page: number): Promise<Result<ProjectDTO[]>>;
 }
 ```
 
@@ -27,19 +27,19 @@ export interface AccountRepository {
 The listing gets its own query contract. The repository keeps only entities.
 
 ```ts
-// provider/account.repository.ts
-export interface AccountRepository {
-  save(account: Account): Promise<Result<void>>;
-  findById(id: string): Promise<Result<Account | null>>;
+// provider/project.repository.ts
+export interface ProjectRepository {
+  save(project: Project): Promise<Result<void>>;
+  findById(id: string): Promise<Result<Project | null>>;
 }
 
-// provider/find-accounts-by-user-id.query.ts
-export interface FindAccountsByUserIdQuery {
-  execute(userId: string, page: number, pageSize: number): Promise<Result<PaginatedResult<AccountDTO>>>;
+// provider/find-projects-by-user-id.query.ts
+export interface FindProjectsByUserIdQuery {
+  execute(userId: string, page: number, pageSize: number): Promise<Result<PaginatedResult<ProjectDTO>>>;
 }
 ```
 
 ## Reference
 
-- `modules/account/src/account/provider/`
-- `modules/transaction/src/transaction/provider/list-transactions.query.ts`
+- `modules/project/src/project/provider/`
+- `modules/task/src/task/provider/find-tasks-by-project-id.query.ts`
