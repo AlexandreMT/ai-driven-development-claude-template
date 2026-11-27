@@ -1,0 +1,64 @@
+---
+name: config-prisma
+description: Use when setting up or re-bootstrapping Prisma in the NestJS backend (`apps/backend`), adding a module's own `*.model.prisma` file, or fixing the database infrastructure (Docker Compose Postgres, `prisma.config.ts`, seed entrypoint, `DbModule`/`PrismaService`).
+---
+
+# Config Prisma
+
+## Overview
+
+Deterministic, idempotent setup of the Prisma infrastructure in `apps/backend`: a modular schema per domain (`prisma/models/*.model.prisma`), a neutral seed entrypoint (no module tasks), a Nest database module, and Postgres via Docker Compose aligned with `.env`.
+
+The generated `PrismaService` implements `TransactionManager` and exposes `runInTransaction` for transactional use cases (e.g. auth).
+
+## Workflow
+
+1. Confirm the workspace has `apps/backend/package.json`.
+2. Run the script from the repository root:
+
+   ```bash
+   node .claude/skills/config-prisma/scripts/init-prisma-backend.js --dry-run
+   node .claude/skills/config-prisma/scripts/init-prisma-backend.js --apply --install
+   npm --workspace apps/backend run prisma:generate   # required before any npm run build
+   ```
+
+3. Add per-module Prisma files (repeatable):
+
+   ```bash
+   node .claude/skills/config-prisma/scripts/init-prisma-backend.js --apply --module auth --module product
+   ```
+
+4. Start the database: `npm --workspace apps/backend run db:start`
+5. Full local database cycle after schema changes:
+
+   ```bash
+   npx prisma migrate reset && npx prisma migrate dev && npx prisma generate && npx prisma db seed
+   ```
+
+## What the Script Guarantees
+
+- Prisma dependencies in `apps/backend/package.json` (`prisma`, `@prisma/client`, `@prisma/adapter-pg`, `tsx`), keeping already-installed versions (no forced upgrade).
+- npm scripts: `db:start`, `db:stop`, `db:logs`, `prisma:generate`, `prisma:migrate:*`, `prisma:seed`, `prisma:studio`.
+- Root `npm run dev` starts the database before Turbo (`db:start` + `turbo run dev`).
+- Removes the legacy `prisma:cid` script when present.
+- `apps/backend/prisma.config.ts` with `seed: 'npx tsx prisma/seed/main.ts'`.
+- `apps/backend/prisma/schema.prisma` with `generator client { provider = "prisma-client-js" }`.
+- `apps/backend/prisma/seed/main.ts` (no module seeds) using `PrismaClient` from `@prisma/client` with `PrismaPg`.
+- Auto-fixes only legacy seed templates (`generated/client`, `generated/prisma`, `cid`); a modern seed with registered module tasks is never overwritten.
+- Never creates or changes module-specific `prisma/seed/tasks/*`.
+- A temporary `prisma/models/bootstrap.model.prisma` only while no domain `*.model.prisma` exists.
+- Module Prisma files named `<module-name>.model.prisma`.
+- `apps/backend/docker-compose.yml` aligned with `DATABASE_URL` from `apps/backend/.env` (fallback: `.env.example`).
+- `apps/backend/src/db/db.module.ts` and `apps/backend/src/db/prisma.service.ts`, where `PrismaService`:
+  - implements `TransactionManager<PrismaTransactionContext>`
+  - exposes `runInTransaction`
+  - defines `PrismaTransactionContext` with `client: Prisma.TransactionClient`
+- `DbModule` added to `apps/backend/src/app.module.ts` when missing.
+
+## Notes
+
+- Safe to run repeatedly; it never duplicates structure.
+- Installs using the real workspace name from `apps/backend/package.json` (fallback: `apps/backend`).
+- After adding real models, delete `prisma/models/bootstrap.model.prisma` (if present) and create a new migration.
+- The script logs to `.log/skills.log` through the shared helpers in `../utils`; overwrites, deletions and forced fallbacks are logged as `[RISK]`.
+- See `references/prisma-init-checklist.md` for prerequisites, flags and post-bootstrap steps.

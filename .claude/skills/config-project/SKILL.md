@@ -1,0 +1,60 @@
+---
+name: config-project
+description: Use when bootstrapping or continuing the TurboRepo monorepo setup (Next.js frontend + NestJS backend), re-applying the base setup safely without overwriting, or standardizing the Turbo `test`/`build` tasks, root scripts, Prettier and app env files.
+---
+
+# Config Project
+
+## Overview
+
+A deterministic, idempotent Node script bootstraps the web + backend monorepo. It uses `npx create-turbo@latest` to get the official TurboRepo base (shared configs, `.gitignore`) and reconciles only what is missing in the current folder. When `.git` already exists, the scaffold runs with `--no-git`.
+
+It then creates the frontend/backend only when needed, applies the namespace from `skills.config.json` to every workspace package, and updates only the pending files. Defaults come from `.claude/skills/.env/skills.config.json` and can be overridden by CLI flags.
+
+## Workflow
+
+1. Read defaults (`namespace`, `frontendAppPath`, `backendAppPath`, `frontendPort`, `backendPort`, env var names) from `skills.config.json`.
+2. Detect gaps in the Turbo structure; when needed, run `npx create-turbo@latest` and copy only missing files/folders (`packages/eslint-config`, `packages/typescript-config`, `.gitignore`, `.npmrc`, base configs).
+3. Remove the default Turbo projects (`apps/docs`, `apps/web`, `packages/ui`) when they are still the untouched template.
+4. Create the frontend with `create-next-app --src-dir` only if `frontendAppPath` is not yet a Next.js app.
+5. Create the backend with `nest new --skip-git` only if `backendAppPath` is not yet a NestJS app.
+6. Apply the namespace to every workspace project (`apps/*`, `modules/*`, `packages/*`), using `namespace` from the config (or `--scope`).
+7. Install only missing dependencies (`turbo`, `ts-node`, `prettier` at the root; `dotenv` in the backend).
+8. Update the root `package.json`, ensure a root `.prettierrc`, and update `turbo.json` incrementally.
+9. Ensure `images.remotePatterns` in the frontend `next.config.ts|js|mjs` allows remote images over `http` and `https` with `hostname: "**"`.
+10. Upsert frontend/backend `.env` and `.env.example` (extra keys are kept).
+11. Patch the backend `main.ts` incrementally (`dotenv/config`, `app.enableCors()`, port from `backendPortEnvVar`).
+12. Format the project with `npm run format` at the repository root.
+
+If a frontend/backend folder already exists but is not the expected type (Next/Nest), the script fails instead of overwriting it.
+
+## Commands
+
+```bash
+# Default flow (from the repository root)
+node .claude/skills/config-project/scripts/project-init.mjs
+
+# Skip the global Nest CLI install (force npx)
+node .claude/skills/config-project/scripts/project-init.mjs --skip-global-nest
+
+# Custom paths and ports
+node .claude/skills/config-project/scripts/project-init.mjs \
+  --frontend-path apps/frontend \
+  --backend-path apps/api \
+  --frontend-port 3000 \
+  --backend-port 4000
+
+# Custom port/URL env var names
+node .claude/skills/config-project/scripts/project-init.mjs \
+  --frontend-api-env-var NEXT_PUBLIC_API_URL \
+  --backend-port-env-var PORT
+
+# Override the namespace
+node .claude/skills/config-project/scripts/project-init.mjs --scope @namespace
+```
+
+## Resources
+
+- `scripts/project-init.mjs`: the bootstrap script.
+- `references/bootstrap-contract.md`: every file and change the bootstrap applies.
+- The script logs to `.log/skills.log` through the shared helpers in `../utils` and ensures `.log/` is in `.gitignore`; overwrites, deletions and forced fallbacks are logged as `[RISK]`.
