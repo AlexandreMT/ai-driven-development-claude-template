@@ -1,12 +1,11 @@
 #!/usr/bin/env node
 'use strict';
 
+const { execFile } = require('node:child_process');
 const fs = require('node:fs');
 const fsp = fs.promises;
 const path = require('node:path');
 
-const DEFAULT_PRISMA_VERSION = '7.4.2';
-const DEFAULT_TSX_VERSION = '4.21.0';
 const BACKEND_WORKSPACE = 'apps/backend';
 const DEFAULT_DB = {
   host: 'localhost',
@@ -65,7 +64,7 @@ Options:
   --install                    Run npm install for backend workspace after file changes
   --start-db                   Run docker compose up -d postgres in apps/backend
   --module <name>              Create prisma/models/<name>.model.prisma (repeatable)
-  --prisma-version <semver>    Prisma version for prisma/@prisma/client/@prisma/adapter-pg (default: detect from package.json, fallback ${DEFAULT_PRISMA_VERSION})
+  --prisma-version <semver>    Prisma version for prisma/@prisma/client/@prisma/adapter-pg (default: detect from package.json, else the latest stable release)
   --help                       Show this help
 `);
 }
@@ -210,19 +209,38 @@ function toVersionRange(version) {
   return `^${trimmed}`;
 }
 
-function resolvePrismaVersionRange(input) {
-  const explicitRange = toVersionRange(input.explicitVersion);
-  if (explicitRange) {
-    return explicitRange;
+const PRISMA_PACKAGES = { dependencies: ['@prisma/client', '@prisma/adapter-pg'], devDependencies: ['prisma'] };
+const OTHER_PACKAGES = { dependencies: ['pg', 'dotenv'], devDependencies: ['tsx'] };
+
+async function latestStableRelease(name) {
+  const { latestStableVersion } = await import('../../utils/npm-versions.mjs');
+  return latestStableVersion(name);
+}
+
+// Ranges for the backend's database packages: a declared range is kept; a missing package gets
+// the latest stable release at generation time. The three Prisma packages share one version.
+async function backendDependencyRanges(pkg, { prismaVersion = '', latestStable = latestStableRelease } = {}) {
+  const dependencies = pkg.dependencies || {};
+  const devDependencies = pkg.devDependencies || {};
+  const declared = { ...dependencies, ...devDependencies };
+
+  const declaredPrisma = [...PRISMA_PACKAGES.dependencies, ...PRISMA_PACKAGES.devDependencies].map((name) => declared[name]).find(Boolean);
+  let prismaRange = toVersionRange(prismaVersion) || toVersionRange(declaredPrisma);
+  const needsPrisma = [...PRISMA_PACKAGES.dependencies, ...PRISMA_PACKAGES.devDependencies].some((name) => !declared[name]);
+  if (!prismaRange && needsPrisma) {
+    prismaRange = `^${await latestStable('prisma')}`;
   }
 
-  const existingRange =
-    input.dependencies['@prisma/client'] ||
-    input.dependencies['@prisma/adapter-pg'] ||
-    input.devDependencies.prisma ||
-    '';
-
-  return toVersionRange(existingRange) || `^${DEFAULT_PRISMA_VERSION}`;
+  const result = { dependencies: {}, devDependencies: {} };
+  for (const group of ['dependencies', 'devDependencies']) {
+    for (const name of PRISMA_PACKAGES[group]) {
+      result[group][name] = prismaVersion ? prismaRange : declared[name] || prismaRange;
+    }
+    for (const name of OTHER_PACKAGES[group]) {
+      result[group][name] = declared[name] || `^${await latestStable(name)}`;
+    }
+  }
+  return result;
 }
 
 function toPosix(relativePath) {
@@ -559,11 +577,19 @@ model PrismaBootstrap {
 `;
 }
 
-function renderDockerCompose(dbConfig, projectName) {
+// From Postgres 18 the image keeps its data under /var/lib/postgresql/<major>/docker and expects the
+// volume at /var/lib/postgresql; older majors keep it at /var/lib/postgresql/data.
+function postgresDataMount(image) {
+  const major = /:(\d+)/.exec(image);
+  return major && Number(major[1]) < 18 ? '/var/lib/postgresql/data' : '/var/lib/postgresql';
+}
+
+// The image tag is resolved at generation time (see latestPostgresImage) and passed in.
+function renderDockerCompose(dbConfig, projectName, image) {
   return `name: ${projectName}
 services:
   postgres:
-    image: postgres:16-alpine
+    image: ${image}
     container_name: ${projectName}-postgres
     restart: unless-stopped
     environment:
@@ -573,7 +599,7 @@ services:
     ports:
       - '${dbConfig.port}:5432'
     volumes:
-      - postgres_data:/var/lib/postgresql/data
+      - postgres_data:${postgresDataMount(image)}
     healthcheck:
       test: ['CMD-SHELL', 'pg_isready -U ${dbConfig.user}']
       interval: 10s
@@ -583,6 +609,42 @@ services:
 volumes:
   postgres_data:
     driver: local`;
+}
+
+function composeImage(composeText) {
+  const match = /^\s+image:\s*['"]?([^'"\s]+)/m.exec(composeText || '');
+  return match ? match[1] : undefined;
+}
+
+function execText(command, args) {
+  return new Promise((resolve, reject) => {
+    execFile(command, args, { encoding: 'utf8' }, (error, stdout, stderr) => {
+      if (error) reject(new Error((stderr || error.message).trim()));
+      else resolve(stdout);
+    });
+  });
+}
+
+// Pins the major of the newest Postgres image, so a later pull never moves an existing
+// data volume to a new major.
+async function latestPostgresImage(exec = execText) {
+  let env;
+  try {
+    await exec('docker', ['pull', 'postgres:alpine']);
+    env = await exec('docker', ['image', 'inspect', 'postgres:alpine', '--format', '{{range .Config.Env}}{{println .}}{{end}}']);
+  } catch (error) {
+    throw new Error(`Docker is not reachable, so the latest Postgres image cannot be resolved; start Docker and re-run. (${error.message})`);
+  }
+  const major = /^PG_MAJOR=(\d+)$/m.exec(env);
+  if (!major) {
+    throw new Error('Cannot read PG_MAJOR from the postgres:alpine image');
+  }
+  return `postgres:${major[1]}-alpine`;
+}
+
+// An existing compose file keeps its image on re-run.
+async function resolvePostgresImage(existingCompose, exec = execText) {
+  return composeImage(existingCompose) || latestPostgresImage(exec);
 }
 
 async function ensureBackendPackageJson(backendDir, args, ctx, sharedPackageName) {
@@ -598,20 +660,14 @@ async function ensureBackendPackageJson(backendDir, args, ctx, sharedPackageName
   parsed.devDependencies = devDependencies;
   parsed.scripts = scripts;
 
-  const targetVersion = resolvePrismaVersionRange({
-    dependencies,
-    devDependencies,
-    explicitVersion: args.customPrismaVersion ? args.prismaVersion : '',
-  });
-
-  upsertValue(dependencies, '@prisma/client', targetVersion);
-  upsertValue(dependencies, '@prisma/adapter-pg', targetVersion);
-  upsertValue(dependencies, 'pg', dependencies.pg || '^8.16.3');
-  upsertValue(dependencies, 'dotenv', dependencies.dotenv || '^16.0.3');
+  const ranges = await backendDependencyRanges(parsed, { prismaVersion: args.customPrismaVersion ? args.prismaVersion : '' });
+  for (const [name, range] of Object.entries(ranges.dependencies)) {
+    upsertValue(dependencies, name, range);
+  }
   upsertValue(dependencies, sharedPackageName, dependencies[sharedPackageName] || '*');
-
-  upsertValue(devDependencies, 'prisma', targetVersion);
-  upsertValue(devDependencies, 'tsx', devDependencies.tsx || `^${DEFAULT_TSX_VERSION}`);
+  for (const [name, range] of Object.entries(ranges.devDependencies)) {
+    upsertValue(devDependencies, name, range);
+  }
 
   upsertValue(scripts, 'db:start', 'docker compose up -d postgres');
   upsertValue(scripts, 'db:stop', 'docker compose down');
@@ -772,7 +828,10 @@ async function main() {
 
     await writeFileIfChanged(path.join(backendDir, 'prisma.config.ts'), renderPrismaConfig(), ctx);
     await writeFileIfChanged(path.join(prismaDir, 'schema.prisma'), renderSchemaPrisma(), ctx);
-    await writeFileIfChanged(path.join(backendDir, 'docker-compose.yml'), renderDockerCompose(dbConfig, projectName), ctx);
+    const composePath = path.join(backendDir, 'docker-compose.yml');
+    const existingCompose = fs.existsSync(composePath) ? await fsp.readFile(composePath, 'utf8') : '';
+    const postgresImage = await resolvePostgresImage(existingCompose);
+    await writeFileIfChanged(composePath, renderDockerCompose(dbConfig, projectName, postgresImage), ctx);
     await writeFileIfChanged(path.join(dbDir, 'prisma.service.ts'), renderPrismaService(sharedPackageName), ctx);
     await writeFileIfChanged(path.join(dbDir, 'db.module.ts'), renderDbModule(), ctx);
 
@@ -868,4 +927,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { renderDockerCompose, withDatabaseStart };
+module.exports = { backendDependencyRanges, renderDockerCompose, composeImage, latestPostgresImage, resolvePostgresImage, withDatabaseStart };

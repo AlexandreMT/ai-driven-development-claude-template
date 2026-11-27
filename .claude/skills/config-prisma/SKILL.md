@@ -37,7 +37,7 @@ The generated `PrismaService` implements `TransactionManager` and exposes `runIn
 
 ## What the Script Guarantees
 
-- Prisma dependencies in `apps/backend/package.json` (`prisma`, `@prisma/client`, `@prisma/adapter-pg`, `tsx`), keeping already-installed versions (no forced upgrade).
+- Database dependencies in `apps/backend/package.json` (`prisma`, `@prisma/client`, `@prisma/adapter-pg`, `pg`, `dotenv`, `tsx`): a missing one gets the latest stable release at generation time (the three Prisma packages share one version); already-declared versions are kept (no forced upgrade).
 - npm scripts: `db:start`, `db:stop`, `db:logs`, `prisma:generate`, `prisma:migrate:*`, `prisma:seed`, `prisma:studio`.
 - Root `npm run dev` starts the database before Turbo (`db:start` + `turbo run dev`).
 - Removes the legacy `prisma:cid` script when present.
@@ -48,7 +48,7 @@ The generated `PrismaService` implements `TransactionManager` and exposes `runIn
 - Never creates or changes module-specific `prisma/seed/tasks/*`.
 - A temporary `prisma/models/bootstrap.model.prisma` only while no domain `*.model.prisma` exists.
 - Module Prisma files named `<module-name>.model.prisma`.
-- `apps/backend/docker-compose.yml` aligned with `DATABASE_URL` from `apps/backend/.env` (fallback: `.env.example`); the compose project is named `<slug>` and the container `<slug>-postgres` (slug = the `namespace` answer without the leading `@`), so projects never share a compose project or volume.
+- `apps/backend/docker-compose.yml` aligned with `DATABASE_URL` from `apps/backend/.env` (fallback: `.env.example`); the compose project is named `<slug>` and the container `<slug>-postgres` (slug = the `namespace` answer without the leading `@`), so projects never share a compose project or volume. The image is `postgres:<major>-alpine`, with the major of the newest `postgres:alpine` image read at generation time (Docker must be running); a re-run keeps the image of an existing compose file, so a data volume never moves to a new major.
 - Requires the `/new-project` answers: the script reads `namespace` from `.claude/skills/.env/skills.config.json` before changing anything and fails with `namespace is not set ...; run /new-project` when it is missing.
 - `apps/backend/src/db/db.module.ts` and `apps/backend/src/db/prisma.service.ts`, where `PrismaService`:
   - implements `TransactionManager<PrismaTransactionContext>`
