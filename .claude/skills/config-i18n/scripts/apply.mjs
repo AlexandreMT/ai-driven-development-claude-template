@@ -19,7 +19,7 @@ import {
 } from '../../utils/project-answers.mjs';
 import { loadSkillConfig } from '../../utils/resolve-skill-config.mjs';
 import { createSkillRunLogger } from '../../utils/skill-run-log.mjs';
-import { decidedSpec } from '../../utils/version-check.mjs';
+import { projectSpec } from '../../utils/version-check.mjs';
 
 const SKILL_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const ASSETS_DIR = path.join(SKILL_DIR, 'assets');
@@ -28,7 +28,7 @@ const KIT_I18N_DIR = path.join(ASSETS_DIR, 'src', 'i18n');
 const KIT_I18N_FILES = ['request.ts', 'resolve-locale.ts', 'locale.actions.ts'];
 const DISPLAY_NAME_PLACEHOLDER = '__DISPLAY_NAME__';
 const RESERVED_IDENTIFIERS = new Set(['in', 'do', 'if']);
-// Installed at the version /new-project's version check decided.
+// Installed at the range the project already declares, else the version /new-project decided.
 export const I18N_PACKAGES = ['next-intl'];
 
 export function renderLocalesModule(locales, defaultLocale) {
@@ -181,7 +181,7 @@ export async function applyI18n({ rootDir, frontendDir, locales, defaultLocale, 
   const packageJson = JSON.parse(await fs.readFile(path.join(frontendDir, 'package.json'), 'utf8'));
   const hasNextIntl = Boolean(packageJson.dependencies?.['next-intl'] ?? packageJson.devDependencies?.['next-intl']);
   if (!hasNextIntl) {
-    const command = ['npm', 'install', await decidedSpec(rootDir, 'next-intl'), '--workspace', path.relative(rootDir, frontendDir)];
+    const command = ['npm', 'install', await projectSpec(rootDir, 'next-intl'), '--workspace', path.relative(rootDir, frontendDir)];
     logger?.command(command[0], command.slice(1));
     await exec(command);
   }

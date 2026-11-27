@@ -47,7 +47,7 @@ async function makeFixture() {
     displayName: 'Demo',
     run,
   };
-  return { fixture, frontendDir, read, installs };
+  return { fixture, rootDir, frontendDir, read, installs };
 }
 
 function flatten(object, prefix = '') {
@@ -117,6 +117,15 @@ test('is idempotent and installs next-intl only when missing', async () => {
   installs.length = 0;
   await applyI18n(fixture);
   assert.equal(installs.length, 0);
+});
+
+test('next-intl takes the range another workspace already declares before the decided table', async () => {
+  const { fixture, rootDir, installs } = await makeFixture();
+  await fs.writeFile(path.join(rootDir, 'package.json'), JSON.stringify({ workspaces: ['apps/*', 'packages/*'] }));
+  await fs.mkdir(path.join(rootDir, 'packages', 'ui'), { recursive: true });
+  await fs.writeFile(path.join(rootDir, 'packages', 'ui', 'package.json'), JSON.stringify({ dependencies: { 'next-intl': '^4.5.0' } }));
+  await applyI18n(fixture);
+  assert.deepEqual(installs[0], ['npm', 'install', 'next-intl@^4.5.0', '--workspace', 'apps/frontend']);
 });
 
 test('rendered registry and locales modules', () => {

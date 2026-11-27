@@ -8,6 +8,7 @@ import { createSkillRunLogger } from '../../utils/skill-run-log.mjs';
 import { createSkillRunOps } from '../../utils/skill-run-ops.mjs';
 import { listLocaleFiles, setMessageIfMissing } from '../../utils/message-files.mjs';
 import { moduleTestDependencies } from './module-test-dependencies.mjs';
+import { projectRange } from '../../utils/version-check.mjs';
 import { addNavigationEntry, renderDashboardComponent, resolveMenuIcon, toMenuLabel } from './navigation.mjs';
 
 let activeRunOps = null;
@@ -387,8 +388,8 @@ async function main() {
       dependencies: {
         [sharedDependency]: '*',
       },
-      // Same test stack, at the versions npm recorded for the kernel when the project was generated.
-      devDependencies: moduleTestDependencies(sharedDevDependencies),
+      // Same test stack, at the versions the project declares (else the decided table).
+      devDependencies: await moduleTestDependencies(sharedDevDependencies, { rangeOf: (name) => projectRange(rootDir, name) }),
     };
 
     const tsconfigJson = {

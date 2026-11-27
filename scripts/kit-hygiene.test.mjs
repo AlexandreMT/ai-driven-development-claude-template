@@ -74,6 +74,10 @@ test('kit config holds no project answers', async () => {
   for (const k of ['namespace', 'displayName', 'locales', 'defaultLocale', 'auth', 'theme']) assert.equal(k in d, false, k);
 });
 
+test('kit holds no version table; each generated project commits its own', () => {
+  assert.equal(kitFiles(kitRoot).includes('.claude/skills/.env/version-check.json'), false);
+});
+
 test('kit has no root package.json and no .mcp.json', () => {
   assert.equal(existsSync(join(kitRoot, 'package.json')), false);
   assert.equal(existsSync(join(kitRoot, '.mcp.json')), false);

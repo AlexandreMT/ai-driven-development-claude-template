@@ -10,4 +10,3 @@ coverage/
 .log/
 .claude/skills/.env/skills.config.local.json
 .claude/skills/.env/bootstrap-state.json
-.claude/skills/.env/version-check.json
