@@ -3,7 +3,7 @@ import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { addNavigationEntry, resolveMenuIcon, toMenuLabel } from '../scripts/navigation.mjs';
+import { addNavigationEntry, renderDashboardComponent, resolveMenuIcon, toMenuLabel } from '../scripts/navigation.mjs';
 
 const skillsDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const createModulePath = path.join(skillsDir, 'config-new-module/scripts/create-module.mjs');
@@ -49,4 +49,13 @@ test('script source dropped the old dictionaries and Portuguese text', async () 
 test('script fails fast when the shared empty dashboard component is missing', async () => {
   const source = await fs.readFile(createModulePath, 'utf8');
   assert.match(source, /Shared frontend not found; run \/new-project first/);
+});
+
+test('dashboard component reads its title from the message file', () => {
+  const source = renderDashboardComponent('ProjectTasksDashboardComponent', 'project-tasks');
+  assert.match(source, /import \{ useTranslations \} from 'next-intl';/);
+  assert.match(source, /moduleName=\{t\('navigation\.items\.project-tasks'\)\}/);
+  assert.doesNotMatch(source, /moduleName="/);
+  assert.doesNotMatch(source, /Project Tasks/);
+  assert.doesNotMatch(source, /async /);
 });

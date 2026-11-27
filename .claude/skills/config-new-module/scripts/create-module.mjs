@@ -7,7 +7,7 @@ import { resolveNamespace, resolveSkillPaths } from '../../utils/resolve-skill-c
 import { createSkillRunLogger } from '../../utils/skill-run-log.mjs';
 import { createSkillRunOps } from '../../utils/skill-run-ops.mjs';
 import { listLocaleFiles, setMessageIfMissing } from '../../utils/message-files.mjs';
-import { addNavigationEntry, resolveMenuIcon, toMenuLabel } from './navigation.mjs';
+import { addNavigationEntry, renderDashboardComponent, resolveMenuIcon, toMenuLabel } from './navigation.mjs';
 
 let activeRunOps = null;
 
@@ -333,7 +333,6 @@ async function main() {
     const frontendDashboardComponentFileName = `${moduleName}-dashboard.component.tsx`;
     const frontendDashboardPageName = 'DashboardPage';
     const frontendDashboardPageFileName = 'dashboard.page.tsx';
-    const frontendDashboardModuleName = toMenuLabel(moduleName);
     if (!(await pathExists(frontendEmptyDashboardStatePath))) {
       throw new Error('Shared frontend not found; run /new-project first');
     }
@@ -468,12 +467,7 @@ export class ${backendModuleClassName} {}
     const backendPrismaModel = `// Prisma models for module: ${moduleName}
 // Add concrete models for this module below.
 `;
-    const frontendDashboardComponentTsx = `import { EmptyDashboardState } from '@/shared/components/ui/empty-dashboard-state';
-
-export function ${frontendDashboardComponentName}() {
-  return <EmptyDashboardState moduleName="${frontendDashboardModuleName}" />;
-}
-`;
+    const frontendDashboardComponentTsx = renderDashboardComponent(frontendDashboardComponentName, moduleName);
     const frontendDashboardPageTsx = `import { ${frontendDashboardComponentName} } from "../components/${moduleName}-dashboard.component";
 
 export function ${frontendDashboardPageName}() {

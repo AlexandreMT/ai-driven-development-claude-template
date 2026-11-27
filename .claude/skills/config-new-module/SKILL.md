@@ -75,7 +75,7 @@ See `references/module-template.md` for the full contract of each generated file
 
 ## Dashboard Rule
 
-- `<module-name>-dashboard.component.tsx` renders `EmptyDashboardState` (from `@/shared/components/ui/empty-dashboard-state`) with `moduleName` set to the module's menu label (`Project Tasks` for `project-tasks`).
+- `<module-name>-dashboard.component.tsx` renders `EmptyDashboardState` (from `@/shared/components/ui/empty-dashboard-state`) with `moduleName={t('navigation.items.<module-name>')}` (`useTranslations` from `next-intl`), so the title follows the translated menu label in each locale.
 - The script requires `shared/components/ui/empty-dashboard-state.tsx`. When it is missing it fails before writing anything with `Shared frontend not found; run /new-project first`.
 
 ## Navigation Menu Rule

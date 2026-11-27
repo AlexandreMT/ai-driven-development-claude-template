@@ -75,7 +75,7 @@ Generate a new module deterministically in three areas of the monorepo:
 
 - The project uses a **single shell** (`AdminShell` + `ShellProvider`) and a **single navigation menu** (`NAVIGATION_SECTIONS`), both in the `(private)` group layout. Module pages inherit that shell.
 - No per-module `layout.tsx` and no per-module side menu are created.
-- The dashboard uses `EmptyDashboardState` from `shared/components/ui/empty-dashboard-state.tsx`, passing `moduleName` (the Title Case menu label). When that component is missing the script fails with `Shared frontend not found; run /new-project first` before writing anything.
+- The dashboard uses `EmptyDashboardState` from `shared/components/ui/empty-dashboard-state.tsx`, passing `moduleName={t('navigation.items.<module-name>')}` (via `useTranslations`; never a literal label). When that component is missing the script fails with `Shared frontend not found; run /new-project first` before writing anything.
 - The dashboard page renders the dashboard component; the module route (`page.tsx`) renders the dashboard page.
 - Menu registration appends `{ id, labelKey: 'navigation.items.<module-name>', href: '/<module-name>', icon, match: 'prefix' }` to the end of the first section's `items` array, with a generic keyword-rule `lucide-react` icon (default `Boxes`) imported at the top of the file.
 - Registration is idempotent (never duplicates `/<module-name>`) and never reorders or rewrites existing items. Failing to find `NAVIGATION_SECTIONS` is non-fatal (`[RISK]` log).

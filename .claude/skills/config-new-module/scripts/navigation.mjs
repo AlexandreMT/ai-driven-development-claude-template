@@ -115,3 +115,16 @@ export function addNavigationEntry(source, moduleName, icon) {
   );
   return { source: updated, added: true };
 }
+
+/** Dashboard component source; the title comes from the `navigation.items.<module>` message, never a literal. */
+export function renderDashboardComponent(componentName, moduleName) {
+  return `import { useTranslations } from 'next-intl';
+import { EmptyDashboardState } from '@/shared/components/ui/empty-dashboard-state';
+
+export function ${componentName}() {
+  const t = useTranslations();
+
+  return <EmptyDashboardState moduleName={t('navigation.items.${moduleName}')} />;
+}
+`;
+}
