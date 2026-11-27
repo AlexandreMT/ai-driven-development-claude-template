@@ -117,6 +117,20 @@ async function checkNoPreviousProjectName(projectDir) {
   }
 }
 
+// The kit pins nothing; the generated project must record what was resolved at generation time.
+async function checkResolvedVersions(projectDir) {
+  const compose = await fs.readFile(path.join(projectDir, 'apps/backend/docker-compose.yml'), 'utf8');
+  const image = /^\s+image:\s*(\S+)/m.exec(compose)?.[1];
+  if (!/^postgres:\d+-alpine$/.test(image ?? '')) throw new CheckFailed('resolved-versions', `compose image is "${image}", expected postgres:<major>-alpine`);
+  const kernel = JSON.parse(await fs.readFile(path.join(projectDir, 'packages/shared/package.json'), 'utf8'));
+  for (const name of ['jest', 'ts-jest', 'typescript']) {
+    if (!/^\^\d+\.\d+\.\d+$/.test(kernel.devDependencies?.[name] ?? '')) {
+      throw new CheckFailed('resolved-versions', `packages/shared/package.json records no version for ${name}`);
+    }
+  }
+  log(`resolved: ${image}, typescript ${kernel.devDependencies.typescript}, jest ${kernel.devDependencies.jest}, ts-jest ${kernel.devDependencies['ts-jest']}`);
+}
+
 async function checkAuthNone(projectDir) {
   const text = await fs.readFile(path.join(projectDir, 'apps/backend/package.json'), 'utf8');
   if (/passport/.test(text)) throw new CheckFailed('auth-none', 'apps/backend/package.json lists passport');
@@ -236,6 +250,7 @@ export async function smokeTest(options) {
     await runBootstrap(projectDir, options);
     await checkNoPlaceholders(projectDir);
     await checkNoPreviousProjectName(projectDir);
+    await checkResolvedVersions(projectDir);
     if (options.auth === 'none') await checkAuthNone(projectDir);
     if (options['with-dev']) await runDev(projectDir, cleanups);
   } finally {
