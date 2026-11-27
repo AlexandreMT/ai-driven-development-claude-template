@@ -27,6 +27,13 @@ async function makeFixture() {
     path.join(frontendDir, 'next.config.ts'),
     'const nextConfig = {};\nexport default nextConfig;\n',
   );
+  // The table /new-project's version check decided.
+  const decided = { 'next-intl': '4.6.1' };
+  await fs.mkdir(path.join(rootDir, '.claude', 'skills', '.env'), { recursive: true });
+  await fs.writeFile(
+    path.join(rootDir, '.claude', 'skills', '.env', 'version-check.json'),
+    JSON.stringify({ resolved: decided, conflicts: [], decisions: {}, decided }),
+  );
   const installs = [];
   const run = async (command) => {
     installs.push(command);
@@ -101,7 +108,7 @@ test('is idempotent and installs next-intl only when missing', async () => {
   const { fixture, frontendDir, read, installs } = await makeFixture();
   await applyI18n(fixture);
   assert.equal(installs.length, 1);
-  assert.deepEqual(installs[0].slice(0, 3), ['npm', 'install', 'next-intl']);
+  assert.deepEqual(installs[0], ['npm', 'install', 'next-intl@4.6.1', '--workspace', 'apps/frontend']);
   const config = await read('next.config.ts');
   await applyI18n(fixture);
   assert.equal(await read('next.config.ts'), config);

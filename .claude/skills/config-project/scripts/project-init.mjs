@@ -10,6 +10,8 @@ import { packageManagerField } from './package-manager-field.mjs';
 import { buildEnvEntries, upsertEnvContent, KEEP_EXISTING_ENV_KEYS } from './env-entries.mjs';
 import { createSkillRunLogger } from '../../utils/skill-run-log.mjs';
 import { createSkillRunOps } from '../../utils/skill-run-ops.mjs';
+import { decidedSpec, readVersionCheck } from '../../utils/version-check.mjs';
+import { alignmentInstalls, BACKEND_PACKAGES, ROOT_DEV_PACKAGES } from './project-dependencies.mjs';
 
 let activeRunLogger = null;
 let activeRunOps = null;
@@ -438,7 +440,8 @@ function hasDependency(pkg, depName) {
   return groups.some((group) => group && typeof group === 'object' && depName in group);
 }
 
-async function ensureDependency({ packageJsonPath, depName, installCommand, installArgs, cwd }) {
+// Installs a missing package at the version /new-project's version check decided.
+async function ensureDependency({ rootDir, packageJsonPath, depName, dev, cwd }) {
   if (!(await pathExists(packageJsonPath))) {
     throw new Error(`Missing package.json: ${packageJsonPath}`);
   }
@@ -449,8 +452,28 @@ async function ensureDependency({ packageJsonPath, depName, installCommand, inst
   }
 
   console.log(`Installing dependency "${depName}" in ${cwd}...`);
-  await runCommand(installCommand, installArgs, cwd);
+  await runCommand('npm', ['install', ...(dev ? ['-D'] : []), await decidedSpec(rootDir, depName)], cwd);
   return true;
+}
+
+// The scaffolders pick their own versions; packages the decided table keeps below their latest
+// release are installed again at the decided version in each workspace that declares them.
+async function alignScaffoldedPackages({ rootDir, workspaceDirs }) {
+  const table = await readVersionCheck(rootDir);
+  if (!table) {
+    console.log('No decided version table (.claude/skills/.env/version-check.json); scaffolded versions kept.');
+    return [];
+  }
+  const aligned = [];
+  for (const dir of workspaceDirs) {
+    const packageJsonPath = path.join(dir, 'package.json');
+    if (!(await pathExists(packageJsonPath))) continue;
+    for (const args of alignmentInstalls(await readJson(packageJsonPath), table)) {
+      await runCommand('npm', args, dir);
+      aligned.push(`${path.relative(rootDir, dir) || '.'}: ${args.filter((arg) => !arg.startsWith('-') && arg !== 'install').join(' ')}`);
+    }
+  }
+  return aligned;
 }
 
 async function readPackageName(packageJsonPath) {
@@ -743,7 +766,7 @@ async function ensureBackendApp({ rootDir, backendPath, backendName, backendPare
     const hasNest = await commandExists('nest');
     if (!hasNest) {
       console.log('Installing @nestjs/cli globally...');
-      await runCommand('npm', ['install', '-g', '@nestjs/cli'], rootDir);
+      await runCommand('npm', ['install', '-g', '@nestjs/cli@latest'], rootDir);
     }
   }
 
@@ -1276,60 +1299,34 @@ async function main() {
       logger.step('Namespace was already applied to workspace/frontend/backend.');
     }
 
-    const turboInstalled = await ensureDependency({
-      packageJsonPath: path.join(rootDir, 'package.json'),
-      depName: 'turbo',
-      installCommand: 'npm',
-      installArgs: ['install', '-D', 'turbo'],
-      cwd: rootDir,
-    });
-    if (!turboInstalled) {
-      console.log('Dependency already present at root: turbo');
-      logger.step('turbo dependency already present at the root.');
-    } else {
-      logger.step('turbo dependency installed at the root.');
+    for (const depName of ROOT_DEV_PACKAGES) {
+      const installed = await ensureDependency({
+        rootDir,
+        packageJsonPath: path.join(rootDir, 'package.json'),
+        depName,
+        dev: true,
+        cwd: rootDir,
+      });
+      if (!installed) console.log(`Dependency already present at root: ${depName}`);
+      logger.step(`${depName} dependency ${installed ? 'installed' : 'already present'} at the root.`);
     }
 
-    const tsNodeInstalled = await ensureDependency({
-      packageJsonPath: path.join(rootDir, 'package.json'),
-      depName: 'ts-node',
-      installCommand: 'npm',
-      installArgs: ['install', '-D', 'ts-node'],
-      cwd: rootDir,
-    });
-    if (!tsNodeInstalled) {
-      console.log('Dependency already present at root: ts-node');
-      logger.step('ts-node dependency already present at the root.');
-    } else {
-      logger.step('ts-node dependency installed at the root.');
+    for (const depName of BACKEND_PACKAGES) {
+      const installed = await ensureDependency({
+        rootDir,
+        packageJsonPath: backendPackagePath,
+        depName,
+        dev: false,
+        cwd: backendDir,
+      });
+      if (!installed) console.log(`Dependency already present in ${backendPath}: ${depName}`);
+      logger.step(`${depName} dependency ${installed ? 'installed' : 'already present'} in ${backendPath}.`);
     }
 
-    const prettierInstalled = await ensureDependency({
-      packageJsonPath: path.join(rootDir, 'package.json'),
-      depName: 'prettier',
-      installCommand: 'npm',
-      installArgs: ['install', '-D', 'prettier'],
-      cwd: rootDir,
-    });
-    if (!prettierInstalled) {
-      console.log('Dependency already present at root: prettier');
-      logger.step('prettier dependency already present at the root.');
-    } else {
-      logger.step('prettier dependency installed at the root.');
-    }
-
-    const dotenvInstalled = await ensureDependency({
-      packageJsonPath: backendPackagePath,
-      depName: 'dotenv',
-      installCommand: 'npm',
-      installArgs: ['install', 'dotenv'],
-      cwd: backendDir,
-    });
-    if (!dotenvInstalled) {
-      console.log(`Dependency already present in ${backendPath}: dotenv`);
-      logger.step(`dotenv dependency already present in ${backendPath}.`);
-    } else {
-      logger.step(`dotenv dependency installed in ${backendPath}.`);
+    const aligned = await alignScaffoldedPackages({ rootDir, workspaceDirs: [rootDir, frontendDir, backendDir] });
+    if (aligned.length > 0) {
+      console.log(`Aligned scaffolded packages with the decided versions: ${aligned.join('; ')}`);
+      logger.step(`Scaffolded packages aligned with the decided versions: ${aligned.join('; ')}.`);
     }
 
     await patchRootPackageJson(rootDir, scope);

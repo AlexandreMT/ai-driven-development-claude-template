@@ -2,8 +2,9 @@ import assert from 'node:assert/strict';
 import { existsSync, promises as fs, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import test from 'node:test';
+import os from 'node:os';
 import { fileURLToPath } from 'node:url';
-import { renderAppName } from '../scripts/apply.mjs';
+import { FRONTEND_UI_PACKAGES, installFrontendPackages, renderAppName } from '../scripts/apply.mjs';
 
 const skillDir = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const assetsDir = join(skillDir, 'assets');
@@ -95,4 +96,19 @@ test('the locale switcher hides itself with a single locale', async () => {
 test('APP_NAME survives quotes in the display name', () => {
   assert.equal(renderAppName("const APP_NAME = 'x';", "Café d'Ana"), 'const APP_NAME = "Café d\'Ana";');
   assert.equal(renderAppName("const APP_NAME = 'x';", 'A $& B'), 'const APP_NAME = "A $& B";');
+});
+
+test('the UI packages are installed at their decided versions', async () => {
+  const rootDir = await fs.mkdtemp(join(os.tmpdir(), 'shared-frontend-'));
+  try {
+    const decided = Object.fromEntries(FRONTEND_UI_PACKAGES.map((name, index) => [name, `1.${index}.0`]));
+    await fs.mkdir(join(rootDir, '.claude/skills/.env'), { recursive: true });
+    await fs.writeFile(join(rootDir, '.claude/skills/.env/version-check.json'), JSON.stringify({ resolved: decided, conflicts: [], decisions: {}, decided }));
+    const calls = [];
+    await installFrontendPackages({ rootDir, frontendPkg: '@acme/frontend', run: async (argv) => calls.push(argv) });
+    assert.deepEqual(calls, [['npm', 'install', ...FRONTEND_UI_PACKAGES.map((name) => `${name}@${decided[name]}`), '--workspace', '@acme/frontend']]);
+    assert.ok(FRONTEND_UI_PACKAGES.includes('next-intl'));
+  } finally {
+    await fs.rm(rootDir, { recursive: true, force: true });
+  }
 });

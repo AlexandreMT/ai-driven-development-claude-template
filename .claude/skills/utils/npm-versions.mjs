@@ -1,16 +1,37 @@
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 
-// The kit never hard-codes a dependency version: it installs the latest stable release
-// published at generation time, and npm records it (`^x.y.z`) in the project's package.json.
+// The kit never hard-codes a dependency version: /new-project's version check
+// (version-check.mjs) resolves the latest stable releases at generation time through these
+// helpers, and every install uses the table the user decided.
 
 const execFileAsync = promisify(execFile);
 const STABLE_VERSION = /^\d+\.\d+\.\d+$/;
 
-// `npm view <spec> <field> --json`
-export async function npmView(spec, field) {
-  const { stdout } = await execFileAsync('npm', ['view', spec, field, '--json'], { maxBuffer: 32 * 1024 * 1024 });
+// `npm view <spec> <field...> --json`. A range that matches no version answers undefined
+// (npm exits with E404 "No match found"); any other failure, such as an unknown package, throws.
+export async function npmView(spec, field, { exec = execFileAsync } = {}) {
+  let stdout;
+  try {
+    ({ stdout } = await exec('npm', ['view', spec, ...[field].flat(), '--json'], { maxBuffer: 32 * 1024 * 1024 }));
+  } catch (error) {
+    if (isNoMatch(error.stdout)) return undefined;
+    throw error;
+  }
   return stdout.trim() ? JSON.parse(stdout) : undefined;
+}
+
+function isNoMatch(stdout) {
+  try {
+    const { error } = JSON.parse(stdout);
+    return error?.code === 'E404' && /^No match found/.test(error.summary ?? '');
+  } catch {
+    return false;
+  }
+}
+
+export function isStableVersion(version) {
+  return STABLE_VERSION.test(version);
 }
 
 export function compareVersions(a, b) {
@@ -26,34 +47,9 @@ export function compareVersions(a, b) {
 // optionally limited to a semver range, which npm itself evaluates.
 export async function latestStableVersion(name, { range, view = npmView } = {}) {
   const found = range ? await view(`${name}@${range}`, 'version') : await view(name, 'versions');
-  const stable = [found ?? []].flat().filter((version) => STABLE_VERSION.test(version));
+  const stable = [found ?? []].flat().filter(isStableVersion);
   if (stable.length === 0) {
     throw new Error(`No stable version of ${name}${range ? ` matches "${range}"` : ''} on the npm registry`);
   }
   return stable.sort(compareVersions).at(-1);
-}
-
-// `name@version` for each package. With `peersOf`, that package is resolved first and every
-// other package it declares as a peer is kept inside the peer range, with a note when the
-// latest stable release had to be skipped.
-export async function resolveInstallSpecs(names, { peersOf, view = npmView } = {}) {
-  const versions = {};
-  const notes = [];
-  let peers = {};
-  if (peersOf && names.includes(peersOf)) {
-    versions[peersOf] = await latestStableVersion(peersOf, { view });
-    peers = (await view(`${peersOf}@${versions[peersOf]}`, 'peerDependencies')) ?? {};
-  }
-  for (const name of names) {
-    if (versions[name]) continue;
-    const range = peers[name];
-    versions[name] = await latestStableVersion(name, { range, view });
-    if (range) {
-      const latest = await latestStableVersion(name, { view });
-      if (latest !== versions[name]) {
-        notes.push(`${name} ${versions[name]}: latest stable ${latest} is outside the ${peersOf} ${versions[peersOf]} peer range "${range}"`);
-      }
-    }
-  }
-  return { specs: names.map((name) => `${name}@${versions[name]}`), notes };
 }

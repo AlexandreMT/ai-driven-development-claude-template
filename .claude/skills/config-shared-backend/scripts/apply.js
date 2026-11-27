@@ -13,7 +13,7 @@
 
 const fs = require('fs')
 const path = require('path')
-const { execSync } = require('child_process')
+const { execFileSync, execSync } = require('child_process')
 
 const LOG = '[config-shared-backend]'
 const ASSETS_SHARED_DIR = path.resolve(__dirname, '..', 'assets', 'apps', 'backend', 'src', 'shared')
@@ -92,13 +92,19 @@ function copyAsset(ctx, { from, to }) {
 
 // ─── ensure dependencies ──────────────────────────────────────────────────────
 
-function ensureDependencies(ctx, auth) {
-  const backendPkg = path.join(ctx.rootDir, ctx.backendAppPath, 'package.json')
+function runInherit(rootDir) {
+  return ([command, ...args]) => execFileSync(command, args, { cwd: rootDir, stdio: 'inherit' })
+}
+
+/** Installs the missing backend packages at the versions /new-project's version check decided. */
+async function ensureDependencies({ rootDir, backendAppPath, auth, run = runInherit(rootDir) }) {
+  const backendPkg = path.join(rootDir, backendAppPath, 'package.json')
   if (!fs.existsSync(backendPkg)) {
-    log(`WARNING: ${ctx.backendAppPath}/package.json not found, skipping dependency check.`)
+    log(`WARNING: ${backendAppPath}/package.json not found, skipping dependency check.`)
     return
   }
 
+  const { decidedSpecs } = await import('../../utils/version-check.mjs')
   const pkg = JSON.parse(fs.readFileSync(backendPkg, 'utf8'))
   const installed = { ...pkg.dependencies, ...pkg.devDependencies }
   const missing = requiredBackendDependencies(auth).filter((d) => !installed[d])
@@ -106,14 +112,11 @@ function ensureDependencies(ctx, auth) {
 
   if (missing.length > 0) {
     log(`Installing missing dependencies: ${missing.join(', ')}`)
-    execSync(`npm install --workspace ${pkg.name} ${missing.join(' ')}`, { cwd: ctx.rootDir, stdio: 'inherit' })
+    await run(['npm', 'install', '--workspace', pkg.name, ...(await decidedSpecs(rootDir, missing))])
   }
   if (missingDev.length > 0) {
     log(`Installing missing dev dependencies: ${missingDev.join(', ')}`)
-    execSync(`npm install --save-dev --workspace ${pkg.name} ${missingDev.join(' ')}`, {
-      cwd: ctx.rootDir,
-      stdio: 'inherit',
-    })
+    await run(['npm', 'install', '--save-dev', '--workspace', pkg.name, ...(await decidedSpecs(rootDir, missingDev))])
   }
   if (missing.length === 0 && missingDev.length === 0) {
     log('Backend dependencies already present.')
@@ -220,7 +223,7 @@ async function main() {
   }
   log(`Using shared package: ${ctx.sharedPackageName} (auth: ${auth})`)
 
-  ensureDependencies(ctx, auth)
+  await ensureDependencies({ rootDir, backendAppPath, auth })
   buildSharedPackage(ctx)
   for (const entry of planSharedBackendAssets(auth)) {
     copyAsset(ctx, entry)
@@ -231,7 +234,7 @@ async function main() {
   log('Done.')
 }
 
-module.exports = { planSharedBackendAssets, requiredBackendDependencies, requiredBackendDevDependencies }
+module.exports = { ensureDependencies, planSharedBackendAssets, requiredBackendDependencies, requiredBackendDevDependencies }
 
 if (require.main === module) {
   main().catch((error) => {

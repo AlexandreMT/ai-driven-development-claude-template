@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import os from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import apply from '../scripts/apply.js';
 
-const { planSharedBackendAssets, requiredBackendDependencies } = apply;
+const { ensureDependencies, planSharedBackendAssets, requiredBackendDependencies } = apply;
 const skillDir = join(dirname(fileURLToPath(import.meta.url)), '..');
 const scriptPath = join(skillDir, 'scripts', 'apply.js');
 const readAsset = (name) => readFile(join(skillDir, 'assets', 'apps', 'backend', 'src', 'shared', name), 'utf8');
@@ -55,4 +56,50 @@ test('the guard honors @Public()', async () => {
 
 test('script has no hard-coded app or package paths', async () => {
   assert.doesNotMatch(await readFile(scriptPath, 'utf8'), /'apps\/backend|'packages\/shared/);
+});
+
+async function backendFixture(pkg, decided) {
+  const rootDir = await mkdtemp(join(os.tmpdir(), 'shared-backend-'));
+  const write = async (file, value) => {
+    await mkdir(dirname(join(rootDir, file)), { recursive: true });
+    await writeFile(join(rootDir, file), JSON.stringify(value));
+  };
+  await write('apps/backend/package.json', pkg);
+  if (decided) await write('.claude/skills/.env/version-check.json', { resolved: decided, conflicts: [], decisions: {}, decided });
+  return rootDir;
+}
+
+const DECIDED = {
+  '@nestjs/config': '4.0.4',
+  '@nestjs/jwt': '11.0.2',
+  '@nestjs/passport': '11.0.5',
+  passport: '0.7.0',
+  'passport-jwt': '4.0.1',
+  '@types/passport-jwt': '4.0.1',
+};
+
+test('missing packages are installed at their decided version', async () => {
+  const rootDir = await backendFixture({ name: '@acme/backend', dependencies: { passport: '^0.7.0' } }, DECIDED);
+  try {
+    const calls = [];
+    await ensureDependencies({ rootDir, backendAppPath: 'apps/backend', auth: 'jwt', run: async (argv) => calls.push(argv.join(' ')) });
+    assert.deepEqual(calls, [
+      'npm install --workspace @acme/backend @nestjs/config@4.0.4 @nestjs/jwt@11.0.2 @nestjs/passport@11.0.5 passport-jwt@4.0.1',
+      'npm install --save-dev --workspace @acme/backend @types/passport-jwt@4.0.1',
+    ]);
+  } finally {
+    await rm(rootDir, { recursive: true, force: true });
+  }
+});
+
+test('without a decided table the install fails instead of guessing', async () => {
+  const rootDir = await backendFixture({ name: '@acme/backend' });
+  try {
+    await assert.rejects(
+      ensureDependencies({ rootDir, backendAppPath: 'apps/backend', auth: 'none', run: async () => {} }),
+      /@nestjs\/config has no decided version; run \/new-project/,
+    );
+  } finally {
+    await rm(rootDir, { recursive: true, force: true });
+  }
 });

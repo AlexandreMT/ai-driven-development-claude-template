@@ -33,9 +33,10 @@ Defaults come from `skills.config.json`:
 6. Ensure every workspace project (`apps/*`, `modules/*`, `packages/*`) is named with the namespace:
    - frontend: `<namespace>/<frontendName>`
    - backend: `<namespace>/<backendName>`
-7. Install only missing dependencies:
+7. Install only missing dependencies, each as `name@<decided version>` from `.claude/skills/.env/version-check.json` (written by `/new-project`'s version check; a missing entry fails the run):
    - root: `turbo`, `ts-node`, `prettier` (dev dependencies)
    - backend: `dotenv`
+   - then, in the root, frontend and backend workspaces, every declared package the decided table keeps below its latest release is installed again at the decided version (same dependency group).
 8. Update the root `package.json`:
    - `name` set (default: `<namespace>/workspace`)
    - `scripts.test = "turbo run test"`

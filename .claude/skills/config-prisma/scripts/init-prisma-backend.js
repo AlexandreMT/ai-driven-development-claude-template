@@ -64,7 +64,7 @@ Options:
   --install                    Run npm install for backend workspace after file changes
   --start-db                   Run docker compose up -d postgres in apps/backend
   --module <name>              Create prisma/models/<name>.model.prisma (repeatable)
-  --prisma-version <semver>    Prisma version for prisma/@prisma/client/@prisma/adapter-pg (default: detect from package.json, else the latest stable release)
+  --prisma-version <semver>    Prisma version for prisma/@prisma/client/@prisma/adapter-pg (default: detect from package.json, else the version /new-project decided)
   --help                       Show this help
 `);
 }
@@ -212,32 +212,56 @@ function toVersionRange(version) {
 const PRISMA_PACKAGES = { dependencies: ['@prisma/client', '@prisma/adapter-pg'], devDependencies: ['prisma'] };
 const OTHER_PACKAGES = { dependencies: ['pg', 'dotenv'], devDependencies: ['tsx'] };
 
-async function latestStableRelease(name) {
-  const { latestStableVersion } = await import('../../utils/npm-versions.mjs');
-  return latestStableVersion(name);
+// The backend's database packages; `prisma` lists the three that share one version.
+function databasePackages() {
+  return {
+    dependencies: [...PRISMA_PACKAGES.dependencies, ...OTHER_PACKAGES.dependencies],
+    devDependencies: [...PRISMA_PACKAGES.devDependencies, ...OTHER_PACKAGES.devDependencies],
+    prisma: [...PRISMA_PACKAGES.devDependencies, ...PRISMA_PACKAGES.dependencies],
+  };
+}
+
+// The version /new-project's version check decided; it throws when there is none.
+async function decidedVersionOf(rootDir) {
+  const { decidedSpec } = await import('../../utils/version-check.mjs');
+  return async (name) => (await decidedSpec(rootDir, name)).slice(name.length + 1);
 }
 
 // Ranges for the backend's database packages: a declared range is kept; a missing package gets
-// the latest stable release at generation time. The three Prisma packages share one version.
-async function backendDependencyRanges(pkg, { prismaVersion = '', latestStable = latestStableRelease } = {}) {
-  const dependencies = pkg.dependencies || {};
-  const devDependencies = pkg.devDependencies || {};
-  const declared = { ...dependencies, ...devDependencies };
+// the version decided by /new-project's version check (the three Prisma packages share one).
+// `added` holds the `name@version` specs to install for the packages this adds.
+async function backendDependencyRanges(pkg, { prismaVersion = '', versionOf } = {}) {
+  const declared = { ...pkg.dependencies, ...pkg.devDependencies };
+  const prismaNames = [...PRISMA_PACKAGES.dependencies, ...PRISMA_PACKAGES.devDependencies];
 
-  const declaredPrisma = [...PRISMA_PACKAGES.dependencies, ...PRISMA_PACKAGES.devDependencies].map((name) => declared[name]).find(Boolean);
-  let prismaRange = toVersionRange(prismaVersion) || toVersionRange(declaredPrisma);
-  const needsPrisma = [...PRISMA_PACKAGES.dependencies, ...PRISMA_PACKAGES.devDependencies].some((name) => !declared[name]);
-  if (!prismaRange && needsPrisma) {
-    prismaRange = `^${await latestStable('prisma')}`;
+  // An explicit --prisma-version wins; else the missing Prisma packages follow a declared one.
+  const declaredPrisma = prismaNames.map((name) => declared[name]).find(Boolean);
+  let prisma = prismaVersion
+    ? { range: toVersionRange(prismaVersion), spec: prismaVersion }
+    : declaredPrisma && { range: toVersionRange(declaredPrisma), spec: declaredPrisma };
+  if (!prisma && prismaNames.some((name) => !declared[name])) {
+    const version = await versionOf('prisma');
+    prisma = { range: `^${version}`, spec: version };
   }
 
-  const result = { dependencies: {}, devDependencies: {} };
+  const result = { dependencies: {}, devDependencies: {}, added: { dependencies: [], devDependencies: [] } };
   for (const group of ['dependencies', 'devDependencies']) {
     for (const name of PRISMA_PACKAGES[group]) {
-      result[group][name] = prismaVersion ? prismaRange : declared[name] || prismaRange;
+      if (declared[name] && !prismaVersion) {
+        result[group][name] = declared[name];
+        continue;
+      }
+      result[group][name] = prisma.range;
+      result.added[group].push(`${name}@${prisma.spec}`);
     }
     for (const name of OTHER_PACKAGES[group]) {
-      result[group][name] = declared[name] || `^${await latestStable(name)}`;
+      if (declared[name]) {
+        result[group][name] = declared[name];
+        continue;
+      }
+      const version = await versionOf(name);
+      result[group][name] = `^${version}`;
+      result.added[group].push(`${name}@${version}`);
     }
   }
   return result;
@@ -647,7 +671,7 @@ async function resolvePostgresImage(existingCompose, exec = execText) {
   return composeImage(existingCompose) || latestPostgresImage(exec);
 }
 
-async function ensureBackendPackageJson(backendDir, args, ctx, sharedPackageName) {
+async function ensureBackendPackageJson(rootDir, backendDir, args, ctx, sharedPackageName) {
   const packageJsonPath = path.join(backendDir, 'package.json');
   const raw = await fsp.readFile(packageJsonPath, 'utf8');
   const parsed = JSON.parse(raw);
@@ -660,7 +684,10 @@ async function ensureBackendPackageJson(backendDir, args, ctx, sharedPackageName
   parsed.devDependencies = devDependencies;
   parsed.scripts = scripts;
 
-  const ranges = await backendDependencyRanges(parsed, { prismaVersion: args.customPrismaVersion ? args.prismaVersion : '' });
+  const ranges = await backendDependencyRanges(parsed, {
+    prismaVersion: args.customPrismaVersion ? args.prismaVersion : '',
+    versionOf: await decidedVersionOf(rootDir),
+  });
   for (const [name, range] of Object.entries(ranges.dependencies)) {
     upsertValue(dependencies, name, range);
   }
@@ -685,6 +712,7 @@ async function ensureBackendPackageJson(backendDir, args, ctx, sharedPackageName
   if (nextRaw !== raw) {
     await writeFileIfChanged(packageJsonPath, nextRaw, ctx);
   }
+  return ranges.added;
 }
 
 // Root `npm run dev` starts Postgres before Turbo starts the apps.
@@ -765,8 +793,19 @@ async function ensureEnvFiles(dbConfig, ctx) {
   }
 }
 
-async function runInstall(rootDir, backendWorkspace, ops) {
-  await ops.runCommand('npm', ['install', '--workspace', backendWorkspace], rootDir);
+// Packages this run added are installed at their decided version (`name@version`), so npm
+// locks exactly what the version check approved.
+function installCommands(backendWorkspace, added) {
+  const commands = [];
+  if (added.dependencies.length > 0) commands.push(['install', '--workspace', backendWorkspace, ...added.dependencies]);
+  if (added.devDependencies.length > 0) commands.push(['install', '--save-dev', '--workspace', backendWorkspace, ...added.devDependencies]);
+  return commands.length > 0 ? commands : [['install', '--workspace', backendWorkspace]];
+}
+
+async function runInstall(rootDir, backendWorkspace, added, ops) {
+  for (const args of installCommands(backendWorkspace, added)) {
+    await ops.runCommand('npm', args, rootDir);
+  }
 }
 
 async function runStartDb(backendDir, ops) {
@@ -822,7 +861,7 @@ async function main() {
     await ensureDir(prismaMigrationsDir, ctx);
     await ensureDir(prismaSeedDir, ctx);
     await ensureDir(dbDir, ctx);
-    await ensureBackendPackageJson(backendDir, args, ctx, sharedPackageName);
+    const added = await ensureBackendPackageJson(rootDir, backendDir, args, ctx, sharedPackageName);
     await ensureRootDevScript(rootDir, ctx);
     await ensureEnvFiles(dbConfig, ctx);
 
@@ -892,7 +931,7 @@ async function main() {
         logger.step('Install skipped in dry-run.');
       } else {
         console.log('\nInstalling backend dependencies...');
-        await runInstall(rootDir, backendWorkspace, ops);
+        await runInstall(rootDir, backendWorkspace, added, ops);
         console.log('Backend dependencies installed successfully.');
       }
     }
@@ -927,4 +966,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { backendDependencyRanges, renderDockerCompose, composeImage, latestPostgresImage, resolvePostgresImage, withDatabaseStart };
+module.exports = { backendDependencyRanges, databasePackages, installCommands, renderDockerCompose, composeImage, latestPostgresImage, resolvePostgresImage, withDatabaseStart };

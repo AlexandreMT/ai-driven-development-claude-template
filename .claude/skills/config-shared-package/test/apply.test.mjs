@@ -13,11 +13,9 @@ const EXPECTED_VOS = [
 ].map((name) => `${name}.vo.ts`);
 
 const noop = async () => {};
-const resolveSpecs = async (names, { peersOf }) => {
-  assert.equal(peersOf, 'ts-jest');
-  return { specs: names.map((name) => `${name}@1.0.0`), notes: [] };
-};
-const apply = (options = {}) => applySharedPackage({ rootDir, namespace: '@acme', run: noop, resolveSpecs, log: () => {}, ...options });
+// The table /new-project's version check decided.
+const DECIDED = { '@types/bcrypt': '6.0.0', '@types/jest': '30.0.0', '@types/node': '26.6.11', jest: '30.5.2', 'ts-jest': '29.4.15', typescript: '6.0.3' };
+const apply = (options = {}) => applySharedPackage({ rootDir, namespace: '@acme', run: noop, ...options });
 let rootDir;
 
 async function writeJson(path, value) {
@@ -29,6 +27,7 @@ beforeEach(async () => {
   rootDir = await mkdtemp(join(os.tmpdir(), 'shared-package-'));
   await writeJson(join(rootDir, 'apps/backend/package.json'), { name: 'backend', dependencies: { nest: '1' } });
   await writeJson(join(rootDir, 'apps/frontend/package.json'), { name: 'frontend' });
+  await writeJson(join(rootDir, '.claude/skills/.env/version-check.json'), { resolved: DECIDED, conflicts: [], decisions: {}, decided: DECIDED });
 });
 
 afterEach(() => rm(rootDir, { recursive: true, force: true }));
@@ -73,9 +72,14 @@ test('wires the kernel into both apps and builds it', async () => {
   assert.equal(frontend.dependencies['@acme/shared'], '*');
   assert.deepEqual(calls, [
     'npm install',
-    'npm install --save-dev --workspace @acme/shared @types/bcrypt@1.0.0 @types/jest@1.0.0 @types/node@1.0.0 jest@1.0.0 ts-jest@1.0.0 typescript@1.0.0',
+    'npm install --save-dev --workspace @acme/shared @types/bcrypt@6.0.0 @types/jest@30.0.0 @types/node@26.6.11 jest@30.5.2 ts-jest@29.4.15 typescript@6.0.3',
     'npm run build --workspace @acme/shared',
   ]);
+});
+
+test('fails without a decided version instead of guessing one', async () => {
+  await rm(join(rootDir, '.claude/skills/.env/version-check.json'));
+  await assert.rejects(apply(), /@types\/bcrypt has no decided version; run \/new-project/);
 });
 
 test('the kit declares no dependency versions; they are resolved at generation time', async () => {

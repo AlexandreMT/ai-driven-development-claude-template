@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { compareVersions, latestStableVersion, resolveInstallSpecs } from '../npm-versions.mjs';
+import { compareVersions, latestStableVersion, npmView } from '../npm-versions.mjs';
 
 // Fake registry: `npm view <spec> <field> --json`
 const REGISTRY = {
@@ -39,14 +39,27 @@ test('latest stable within a range', async () => {
   assert.equal(await latestStableVersion('typescript', { range: '>=4.3 <7', view }), '6.0.3');
 });
 
-test('install specs follow the peer ranges of the package they are installed with', async () => {
-  const { specs, notes } = await resolveInstallSpecs(['@types/jest', 'jest', 'ts-jest', 'typescript'], { peersOf: 'ts-jest', view });
-  assert.deepEqual(specs, ['@types/jest@30.0.0', 'jest@30.5.2', 'ts-jest@29.4.15', 'typescript@6.0.3']);
-  assert.deepEqual(notes, ['typescript 6.0.3: latest stable 7.0.2 is outside the ts-jest 29.4.15 peer range ">=4.3 <7"']);
+test('npm view answers undefined when no version matches a range', async () => {
+  const noMatch = async () => {
+    const error = new Error('Command failed');
+    error.stdout = JSON.stringify({ error: { code: 'E404', summary: 'No match found for version >=99' } });
+    throw error;
+  };
+  assert.equal(await npmView('typescript@>=99', 'version', { exec: noMatch }), undefined);
 });
 
-test('without peers every package takes its latest stable version', async () => {
-  const { specs, notes } = await resolveInstallSpecs(['prisma', 'typescript'], { view });
-  assert.deepEqual(specs, ['prisma@7.10.1', 'typescript@7.0.2']);
-  assert.deepEqual(notes, []);
+test('npm view still fails for a package the registry does not know', async () => {
+  const notFound = async () => {
+    const error = new Error('Command failed');
+    error.stdout = JSON.stringify({ error: { code: 'E404', summary: 'Not Found - GET https://registry.npmjs.org/nope' } });
+    throw error;
+  };
+  await assert.rejects(npmView('nope', 'versions', { exec: notFound }), /Command failed/);
+});
+
+test('npm view passes several fields at once', async () => {
+  const calls = [];
+  const exec = async (command, args) => (calls.push([command, ...args]), { stdout: '[{"version":"1.0.0"}]' });
+  assert.deepEqual(await npmView('x@<2.0.0', ['version', 'peerDependencies'], { exec }), [{ version: '1.0.0' }]);
+  assert.deepEqual(calls, [['npm', 'view', 'x@<2.0.0', 'version', 'peerDependencies', '--json']]);
 });

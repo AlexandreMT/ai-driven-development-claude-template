@@ -63,7 +63,7 @@ node .claude/skills/config-prisma/scripts/init-prisma-backend.js --apply --modul
 - `--install`: run `npm install --workspace <backend-workspace>` using the name in `apps/backend/package.json` (fallback `apps/backend`)
 - `--start-db`: run `docker compose up -d postgres` in `apps/backend`
 - `--module <name>`: create a per-module Prisma file
-- `--prisma-version <semver>`: force a Prisma version; without it the existing backend version is kept, else the latest stable release at generation time
+- `--prisma-version <semver>`: force a Prisma version; without it the existing backend version is kept, else the version `/new-project`'s version check decided
 
 ## Post-Bootstrap
 

@@ -37,7 +37,7 @@ The generated `PrismaService` implements `TransactionManager` and exposes `runIn
 
 ## What the Script Guarantees
 
-- Database dependencies in `apps/backend/package.json` (`prisma`, `@prisma/client`, `@prisma/adapter-pg`, `pg`, `dotenv`, `tsx`): a missing one gets the latest stable release at generation time (the three Prisma packages share one version); already-declared versions are kept (no forced upgrade).
+- Database dependencies in `apps/backend/package.json` (`prisma`, `@prisma/client`, `@prisma/adapter-pg`, `pg`, `dotenv`, `tsx`): a missing one gets the version `/new-project`'s version check decided (the three Prisma packages share one version) and `--install` installs it at exactly that version; already-declared versions are kept (no forced upgrade).
 - npm scripts: `db:start`, `db:stop`, `db:logs`, `prisma:generate`, `prisma:migrate:*`, `prisma:seed`, `prisma:studio`.
 - Root `npm run dev` starts the database before Turbo (`db:start` + `turbo run dev`).
 - Removes the legacy `prisma:cid` script when present.

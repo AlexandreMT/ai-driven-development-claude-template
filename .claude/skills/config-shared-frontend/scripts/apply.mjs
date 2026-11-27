@@ -2,10 +2,34 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
-import { execSync } from 'node:child_process'
+import { execFileSync, execSync } from 'node:child_process'
 import { requireProjectAnswer } from '../../utils/project-answers.mjs'
+import { decidedSpecs } from '../../utils/version-check.mjs'
 
 const root = process.cwd()
+// UI packages of the frontend, installed at the versions /new-project's version check decided.
+export const FRONTEND_UI_PACKAGES = [
+  'next-intl',
+  'lucide-react',
+  'clsx',
+  'tailwind-merge',
+  'class-variance-authority',
+  'radix-ui',
+  'react-hook-form',
+  'react-day-picker',
+  'date-fns',
+  'recharts',
+  'sonner',
+  '@radix-ui/react-checkbox',
+  '@radix-ui/react-dialog',
+  '@radix-ui/react-dropdown-menu',
+  '@radix-ui/react-label',
+  '@radix-ui/react-popover',
+  '@radix-ui/react-radio-group',
+  '@radix-ui/react-separator',
+  '@radix-ui/react-slot',
+  '@radix-ui/react-tabs',
+]
 const skillDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const appsDir = path.join(root, 'apps')
 
@@ -113,6 +137,14 @@ function run(command) {
   execSync(command, { stdio: 'inherit', cwd: root })
 }
 
+export async function installFrontendPackages({
+  rootDir,
+  frontendPkg,
+  run = ([command, ...args]) => execFileSync(command, args, { stdio: 'inherit', cwd: rootDir }),
+}) {
+  await run(['npm', 'install', ...(await decidedSpecs(rootDir, FRONTEND_UI_PACKAGES)), '--workspace', frontendPkg])
+}
+
 async function main() {
   // Read every answer before touching the project, so a missing one changes nothing.
   const displayName = await requireProjectAnswer(root, 'displayName')
@@ -127,9 +159,7 @@ async function main() {
 
   console.log(`→ Applying config-shared-frontend to ${path.relative(root, frontendDir)} (package: ${frontendPkg})`)
 
-  run(
-    `npm install next-intl lucide-react clsx tailwind-merge class-variance-authority radix-ui react-hook-form react-day-picker date-fns recharts sonner @radix-ui/react-checkbox @radix-ui/react-dialog @radix-ui/react-dropdown-menu @radix-ui/react-label @radix-ui/react-popover @radix-ui/react-radio-group @radix-ui/react-separator @radix-ui/react-slot @radix-ui/react-tabs --workspace ${frontendPkg}`,
-  )
+  await installFrontendPackages({ rootDir: root, frontendPkg })
 
   // shared/ — presentation and utilities only. Navigation does NOT live here:
   // routes are application state and live in the (private) layout.
