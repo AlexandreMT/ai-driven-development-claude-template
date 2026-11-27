@@ -41,15 +41,16 @@ Run the kit tests from the kit root (no network needed):
 node --test ".claude/skills/**/test/*.test.mjs" scripts/kit-hygiene.test.mjs
 ```
 
-The smoke test copies the kit into a temporary folder, runs the scripted `/new-project` steps with the answers given as flags (theme in default mode), and checks that the result builds and passes its tests. It needs network and Docker and takes several minutes:
+The smoke test copies the kit into a temporary folder, runs the scripted `/new-project` steps with the answers given as flags (theme in default mode), and checks that the result builds and passes its tests. Then it runs the life-of-project skills (`create-module.mjs projects`, then `create-aggregate.js --module projects --aggregate task --mode crud`) and checks that `npm install`, `npm run build` and `npm test` still pass. It needs network and Docker and takes several minutes:
 
 ```bash
 node scripts/smoke-test.mjs --auth jwt --locales pt-BR,en --default-locale pt-BR --with-dev
 node scripts/smoke-test.mjs --auth none --locales es --default-locale es
+node scripts/smoke-test.mjs --auth jwt --locales pt-BR,en --default-locale pt-BR --version-policy latest
 ```
 
 - `--version-policy compatible|latest` (default `compatible`) answers the version conflicts the way `/new-project` would ask the user to: `compatible` takes the newest compatible peer (else the older compatible package); `latest` keeps both packages anyway. A choice between two decisions takes the first decision's version (`compatible`) or the highest one (`latest`). It is the only automatic chooser; `/new-project` always asks.
-- `--with-dev` also starts `npm run dev` and waits for the frontend (`/` and `/dashboard`) and the backend to answer (ports 3000, 4000 and 5432 must be free).
+- `--with-dev` also starts `npm run dev` and waits for the frontend (`/` and `/dashboard`) and the backend to answer (ports 3000 and 4000 must be free; Postgres uses the host port the bootstrap picked).
 - `--keep` keeps the temporary project (its path is printed) instead of deleting it.
 
 The last line is `SMOKE OK`, or `SMOKE FAILED <check>: <message>` naming the failed check.

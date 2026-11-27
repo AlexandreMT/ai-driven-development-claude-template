@@ -23,7 +23,16 @@ const VERSION_POLICIES = {
 const MAX_DECISION_ROUNDS = 5;
 const PLACEHOLDER = /__[A-Z_]+__/;
 const PREVIOUS_PROJECT = 'poupig';
-const DEV_PORTS = [3000, 4000, 5432];
+const DEV_PORTS = [3000, 4000];
+// The life-of-project skills on the generated project: a module, a CRUD aggregate in it, then
+// the project still installs, builds and passes its tests.
+const LIFE_OF_PROJECT = [
+  ['node', '.claude/skills/config-new-module/scripts/create-module.mjs', 'projects'],
+  ['node', '.claude/skills/module-aggregate/scripts/create-aggregate.js', '--module', 'projects', '--aggregate', 'task', '--mode', 'crud'],
+  ['npm', 'install'],
+  ['npm', 'run', 'build'],
+  ['npm', 'test'],
+];
 const DEV_TIMEOUT_MS = 180_000;
 const DEV_CHECKS = [
   { url: 'http://localhost:3000/', ok: (status) => status === 200, expected: 'HTTP 200' },
@@ -176,6 +185,37 @@ async function checkAuthNone(projectDir) {
   if (/passport/.test(text)) throw new CheckFailed('auth-none', 'apps/backend/package.json lists passport');
 }
 
+async function checkLifeOfProject(projectDir) {
+  for (const [command, ...args] of LIFE_OF_PROJECT) {
+    log(`${command} ${args.join(' ')}`);
+    const { code } = await run(command, args, { cwd: projectDir });
+    if (code !== 0) throw new CheckFailed('life-of-project', `${command} ${args.join(' ')} exited with code ${code}`);
+  }
+  for (const file of ['modules/projects/src/task/model/task.entity.ts', 'modules/projects/test/task/create-task.use-case.test.ts']) {
+    if (!existsSync(path.join(projectDir, file))) throw new CheckFailed('life-of-project', `${file} is missing`);
+  }
+}
+
+// The host port config-prisma picked (5432, else the next free one).
+async function databaseHostPort(projectDir) {
+  const compose = await fs.readFile(path.join(projectDir, 'apps/backend/docker-compose.yml'), 'utf8');
+  const port = /^\s*-\s*['"]?(\d+):5432['"]?\s*$/m.exec(compose)?.[1];
+  if (!port) throw new CheckFailed('database-port', 'apps/backend/docker-compose.yml maps no host port to 5432');
+  const env = await fs.readFile(path.join(projectDir, 'apps/backend/.env'), 'utf8');
+  if (!env.includes(`@localhost:${port}/`)) throw new CheckFailed('database-port', `DATABASE_URL in apps/backend/.env does not use host port ${port}`);
+  log(`Postgres host port: ${port}`);
+  return Number(port);
+}
+
+async function checkLegacyPeerDeps(projectDir, policy) {
+  const state = JSON.parse(await fs.readFile(path.join(projectDir, VERSION_CHECK), 'utf8'));
+  const forced = Object.values(state.decisions ?? {}).includes('force-latest');
+  const npmrc = existsSync(path.join(projectDir, '.npmrc')) ? await fs.readFile(path.join(projectDir, '.npmrc'), 'utf8') : '';
+  const relaxed = /^legacy-peer-deps=true$/m.test(npmrc);
+  if (forced !== relaxed) throw new CheckFailed('npmrc', `force-latest decided: ${forced}, legacy-peer-deps=true in .npmrc: ${relaxed}`);
+  log(`version policy ${policy}: force-latest ${forced ? 'decided, .npmrc relaxes peer checks' : 'not decided'}`);
+}
+
 function portInUse(port) {
   return new Promise((resolve) => {
     const server = net.createServer();
@@ -236,8 +276,8 @@ function stopProcessGroup(child) {
   });
 }
 
-async function runDev(projectDir, cleanups) {
-  for (const port of DEV_PORTS) {
+async function runDev(projectDir, cleanups, databasePort) {
+  for (const port of [...DEV_PORTS, databasePort]) {
     if (await portInUse(port)) throw new CheckFailed('dev', `port ${port} is already in use`);
   }
   cleanups.push(async () => {
@@ -292,7 +332,10 @@ export async function smokeTest(options) {
     await checkNoPreviousProjectName(projectDir);
     await checkResolvedVersions(projectDir);
     if (options.auth === 'none') await checkAuthNone(projectDir);
-    if (options['with-dev']) await runDev(projectDir, cleanups);
+    const databasePort = await databaseHostPort(projectDir);
+    await checkLegacyPeerDeps(projectDir, options['version-policy'] ?? 'compatible');
+    await checkLifeOfProject(projectDir);
+    if (options['with-dev']) await runDev(projectDir, cleanups, databasePort);
   } finally {
     await runCleanups();
     process.off('SIGINT', onSignal);
