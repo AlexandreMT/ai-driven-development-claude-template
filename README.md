@@ -7,7 +7,7 @@ A starter kit of Claude Code skills and rules. Its `/new-project` skill turns an
 - `packages/shared`: shared kernel (`Result`, `Entity`, value objects, repository contracts)
 - `.claude/rules` and `.claude/skills`: the conventions and the skills that keep extending the project (`config-new-module`, `module-aggregate`, `create-rule`, ...)
 
-The kit pins no versions: every framework, library and image is the latest stable release at generation time, and the generated project records what was resolved (`package.json` ranges, the Postgres image tag in `apps/backend/docker-compose.yml`). Where the latest releases do not work together, the bootstrap keeps a package inside the peer range of the one that drives it (for example TypeScript inside the range ts-jest supports) and prints a note.
+The kit pins no versions: every framework, library and image is the latest stable release at generation time, and the generated project records what was resolved (`package.json` ranges, the Postgres image tag in `apps/backend/docker-compose.yml`). Before installing anything, `/new-project` cross-checks the `peerDependencies` of every package it will install. When the latest releases do not work together (for example a ts-jest that does not support the newest TypeScript yet), it explains the conflict and asks how to proceed: keep the package and use the newest peer it supports, use an older release of the package that accepts the latest peer, or keep both at latest anyway. Every install then uses the decided versions, recorded in `.claude/skills/.env/version-check.json` (local, not committed).
 
 ## Prerequisites
 
@@ -24,7 +24,7 @@ The kit pins no versions: every framework, library and image is the latest stabl
    git -C ~/Dev/project-starter archive HEAD | tar -x -C ~/Dev/my-project
    ```
 
-   `git archive` copies only what the kit's git tracks, the same file set the smoke test uses. It leaves out `.git` and everything ignored: `node_modules`, `.log/`, `skills.config.local.json`, `bootstrap-state.json` and other local scratch. Do not copy the kit folder itself (`cp -R`, `rsync`): its ignored files would come along, and a stale `bootstrap-state.json` makes `/new-project` skip steps. Commit kit changes before exporting, since uncommitted ones are not included.
+   `git archive` copies only what the kit's git tracks, the same file set the smoke test uses. It leaves out `.git` and everything ignored: `node_modules`, `.log/`, `skills.config.local.json`, `bootstrap-state.json`, `version-check.json` and other local scratch. Do not copy the kit folder itself (`cp -R`, `rsync`): its ignored files would come along, and a stale `bootstrap-state.json` makes `/new-project` skip steps. Commit kit changes before exporting, since uncommitted ones are not included.
 
    The folder does not need to be empty. `tar -x` overwrites files with the same path (`CLAUDE.md`, `README.md`, `.gitignore`, anything under `.claude/`) and leaves everything else alone, so a `docs/` folder or a `.mcp.json` stays as it is. If the folder already has a `.claude/` (settings, rules, skills), move it aside before exporting (`mv .claude .claude.before`), then copy back what you still need, such as `settings.local.json`. A `.mcp.json` that holds a token should stay out of git: add it to `.gitignore` before the first commit.
 
@@ -48,6 +48,7 @@ node scripts/smoke-test.mjs --auth jwt --locales pt-BR,en --default-locale pt-BR
 node scripts/smoke-test.mjs --auth none --locales es --default-locale es
 ```
 
+- `--version-policy compatible|latest` (default `compatible`) answers the version conflicts the way `/new-project` would ask the user to: `compatible` takes the newest compatible peer (else the older compatible package), `latest` keeps everything at latest. It is the only automatic chooser; `/new-project` always asks.
 - `--with-dev` also starts `npm run dev` and waits for the frontend (`/` and `/dashboard`) and the backend to answer (ports 3000, 4000 and 5432 must be free).
 - `--keep` keeps the temporary project (its path is printed) instead of deleting it.
 

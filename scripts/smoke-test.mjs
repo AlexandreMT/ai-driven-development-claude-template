@@ -11,6 +11,12 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const kitRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const BOOTSTRAP = '.claude/skills/new-project/scripts/bootstrap.mjs';
+const VERSION_CHECK = '.claude/skills/.env/version-check.json';
+// The smoke test is the only automatic chooser; /new-project always asks the user.
+const VERSION_POLICIES = {
+  compatible: ['peer-compatible', 'dependent-compatible'],
+  latest: ['force-latest'],
+};
 const PLACEHOLDER = /__[A-Z_]+__/;
 const PREVIOUS_PROJECT = 'poupig';
 const DEV_PORTS = [3000, 4000, 5432];
@@ -69,14 +75,35 @@ export function bootstrapArgs(options) {
   return args;
 }
 
+// `--version-decision` arguments for every undecided conflict, picked by the policy.
+export function policyDecisions(state, policy) {
+  const preferred = VERSION_POLICIES[policy];
+  if (!preferred) throw new CheckFailed('bootstrap', `unknown --version-policy "${policy}" (compatible or latest)`);
+  return state.conflicts
+    .filter((conflict) => !state.decisions[`${conflict.package}>${conflict.peer}`])
+    .flatMap((conflict) => {
+      const option = preferred.map((id) => conflict.options.find((candidate) => candidate.id === id)).find(Boolean);
+      if (!option) throw new CheckFailed('bootstrap', `no ${preferred.join(' or ')} option for ${conflict.package}>${conflict.peer}`);
+      log(`version decision ${conflict.package}>${conflict.peer}: ${option.id} (${option.label})`);
+      return ['--version-decision', `${conflict.package}>${conflict.peer}=${option.id}`];
+    });
+}
+
 async function runBootstrap(projectDir, options) {
   let args = bootstrapArgs(options);
   let reviewedTranslations = false;
+  let decidedVersions = false;
   for (;;) {
     log(`node ${BOOTSTRAP} ${args.join(' ')}`);
     const { code, output } = await run('node', [BOOTSTRAP, ...args], { cwd: projectDir, capture: true });
     const line = lastLine(output);
     if (code === 0 && line === 'DONE') return;
+    if (code === 4 && line === 'DECISION check-versions' && !decidedVersions) {
+      decidedVersions = true;
+      const state = JSON.parse(await fs.readFile(path.join(projectDir, VERSION_CHECK), 'utf8'));
+      args = policyDecisions(state, options['version-policy'] ?? 'compatible');
+      continue;
+    }
     if (code === 3 && line === 'AGENT_STEP review-translations' && !reviewedTranslations) {
       // An untranslated copy of the source messages still builds; the review is an agent's job.
       reviewedTranslations = true;
@@ -117,7 +144,8 @@ async function checkNoPreviousProjectName(projectDir) {
   }
 }
 
-// The kit pins nothing; the generated project must record what was resolved at generation time.
+// The kit pins nothing; the generated project must record what was resolved at generation time,
+// and the kernel's test stack must be what the version check decided.
 async function checkResolvedVersions(projectDir) {
   const compose = await fs.readFile(path.join(projectDir, 'apps/backend/docker-compose.yml'), 'utf8');
   const image = /^\s+image:\s*(\S+)/m.exec(compose)?.[1];
@@ -126,6 +154,12 @@ async function checkResolvedVersions(projectDir) {
   for (const name of ['jest', 'ts-jest', 'typescript']) {
     if (!/^\^\d+\.\d+\.\d+$/.test(kernel.devDependencies?.[name] ?? '')) {
       throw new CheckFailed('resolved-versions', `packages/shared/package.json records no version for ${name}`);
+    }
+  }
+  const { decided } = JSON.parse(await fs.readFile(path.join(projectDir, VERSION_CHECK), 'utf8'));
+  for (const name of ['jest', 'ts-jest', 'typescript']) {
+    if (kernel.devDependencies[name] !== `^${decided[name]}`) {
+      throw new CheckFailed('resolved-versions', `packages/shared declares ${name} ${kernel.devDependencies[name]}, decided ${decided[name]}`);
     }
   }
   log(`resolved: ${image}, typescript ${kernel.devDependencies.typescript}, jest ${kernel.devDependencies.jest}, ts-jest ${kernel.devDependencies['ts-jest']}`);
@@ -269,6 +303,7 @@ async function main() {
       auth: { type: 'string' },
       locales: { type: 'string' },
       'default-locale': { type: 'string' },
+      'version-policy': { type: 'string', default: 'compatible' },
       'with-dev': { type: 'boolean', default: false },
       keep: { type: 'boolean', default: false },
     },

@@ -47,6 +47,15 @@ test('kit scripts pass no pinned versions to installs and write no version range
   }
 });
 
+// One resolution path: the version check resolves versions; installs read its decided table.
+test('only the version check resolves versions from the registry', async () => {
+  const allowed = ['.claude/skills/utils/version-check.mjs', '.claude/skills/utils/npm-versions.mjs'];
+  for (const f of kitFiles(kitRoot).filter(isKitScript)) {
+    if (allowed.includes(f)) continue;
+    assert.doesNotMatch(await read(f), /npm-versions\.mjs|['"]view['"]/, `${f}: install with decidedSpec from utils/version-check.mjs`);
+  }
+});
+
 test('asset package.json files declare no dependency versions', async () => {
   const manifests = kitFiles(kitRoot).filter((f) => /^\.claude\/skills\/[^/]+\/assets\/(?:.*\/)?package\.json$/.test(f));
   assert.ok(manifests.length > 0, 'asset package.json files found');
