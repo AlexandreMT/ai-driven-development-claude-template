@@ -630,6 +630,30 @@ async function ensureBackendPackageJson(backendDir, args, ctx, sharedPackageName
   }
 }
 
+// Root `npm run dev` starts Postgres before Turbo starts the apps.
+function withDatabaseStart(devScript) {
+  const current = devScript || 'turbo run dev';
+  if (current.includes('db:start')) {
+    return current;
+  }
+  return `npm --workspace apps/backend run db:start && ${current}`;
+}
+
+async function ensureRootDevScript(rootDir, ctx) {
+  const packageJsonPath = path.join(rootDir, 'package.json');
+  if (!fs.existsSync(packageJsonPath)) {
+    return;
+  }
+  const raw = await fsp.readFile(packageJsonPath, 'utf8');
+  const parsed = JSON.parse(raw);
+  parsed.scripts = parsed.scripts || {};
+  parsed.scripts.dev = withDatabaseStart(parsed.scripts.dev);
+  const nextRaw = `${JSON.stringify(parsed, null, 2)}\n`;
+  if (nextRaw !== raw) {
+    await writeFileIfChanged(packageJsonPath, nextRaw, ctx);
+  }
+}
+
 async function ensureDbModuleImportedInAppModule(backendDir, ctx) {
   const appModulePath = path.join(backendDir, 'src', 'app.module.ts');
 
@@ -742,6 +766,7 @@ async function main() {
     await ensureDir(prismaSeedDir, ctx);
     await ensureDir(dbDir, ctx);
     await ensureBackendPackageJson(backendDir, args, ctx, sharedPackageName);
+    await ensureRootDevScript(rootDir, ctx);
     await ensureEnvFiles(dbConfig, ctx);
 
     await writeFileIfChanged(path.join(backendDir, 'prisma.config.ts'), renderPrismaConfig(), ctx);
@@ -842,4 +867,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { renderDockerCompose };
+module.exports = { renderDockerCompose, withDatabaseStart };
