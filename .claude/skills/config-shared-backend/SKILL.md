@@ -53,6 +53,7 @@ apps/backend/src/shared/
   auth/                           ← jwt only
     jwt.strategy.ts               ← JwtStrategy extends PassportStrategy(Strategy)
     jwt.guard.ts                  ← JwtGuard extends AuthGuard('jwt'), respects @Public()
+    jwt-secret.config.ts          ← readJwtSecret(configService): rejects a missing, empty or under-32-character JWT_SECRET
     auth-user.mapper.ts           ← mapPayloadToAuthenticatedUser(payload: JwtPayload)
     index.ts
   decorators/                     ← jwt only
