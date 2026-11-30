@@ -169,6 +169,39 @@ function patchAppModule(ctx) {
   }
 }
 
+// ─── e2e spec ─────────────────────────────────────────────────────────────────
+
+const E2E_SPEC_ASSET = path.resolve(__dirname, '..', 'assets', 'apps', 'backend', 'test', 'app.e2e-spec.jwt.ts')
+
+/** True for the NestJS template's sample e2e spec: it expects GET / to answer 200 with no token. */
+function isTemplateE2eSpec(content) {
+  return content.includes("expect('Hello World!')") && !content.includes('Authorization')
+}
+
+/**
+ * With jwt, the global guard refuses GET / without a token, so the template's sample e2e spec
+ * fails. It is replaced by one that checks 401 without or with a bad token and 200 with a token
+ * signed by the app's JwtService. A spec the project changed is kept (unless --force).
+ */
+function writeE2eSpec(ctx, auth) {
+  if (auth !== 'jwt') return
+  const dest = path.join(ctx.rootDir, ctx.backendAppPath, 'test', 'app.e2e-spec.ts')
+  const label = path.posix.join(ctx.backendAppPath, 'test', 'app.e2e-spec.ts')
+  const content = fs.readFileSync(E2E_SPEC_ASSET, 'utf8')
+  const current = fs.existsSync(dest) ? fs.readFileSync(dest, 'utf8') : null
+  if (current === content) {
+    log(`No changes: ${label}`)
+    return
+  }
+  if (current !== null && !ctx.force && !isTemplateE2eSpec(current)) {
+    log(`Kept: ${label} (changed by the project; --force replaces it)`)
+    return
+  }
+  fs.mkdirSync(path.dirname(dest), { recursive: true })
+  fs.writeFileSync(dest, content, 'utf8')
+  log(`Copied: ${label} (e2e spec that sends a JWT)`)
+}
+
 function patchMainTs(ctx) {
   const filePath = path.join(ctx.rootDir, ctx.backendAppPath, 'src', 'main.ts')
   const label = `${ctx.backendAppPath}/src/main.ts`
@@ -233,11 +266,19 @@ async function main() {
   }
   patchAppModule(ctx)
   patchMainTs(ctx)
+  writeE2eSpec(ctx, auth)
 
   log('Done.')
 }
 
-module.exports = { ensureDependencies, planSharedBackendAssets, requiredBackendDependencies, requiredBackendDevDependencies }
+module.exports = {
+  ensureDependencies,
+  isTemplateE2eSpec,
+  planSharedBackendAssets,
+  requiredBackendDependencies,
+  requiredBackendDevDependencies,
+  writeE2eSpec,
+}
 
 if (require.main === module) {
   main().catch((error) => {

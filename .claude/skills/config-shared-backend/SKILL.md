@@ -43,6 +43,7 @@ Before changing any of these files by hand, read `references/mandatory-readings.
 3. Runs `npm run build --workspace <namespace>/shared` so the backend can resolve the kernel types (skipped with a warning when the package is missing).
 4. Copies the files of the chosen variant into `<backendAppPath>/src/shared/` (`{{SHARED_PACKAGE}}` becomes `<namespace>/shared`): `jwt` copies `auth/`, `decorators/`, `errors/`, `types/` and `shared.module.jwt.ts` as `shared.module.ts`; `none` copies `errors/` and `shared.module.none.ts` as `shared.module.ts`.
 5. Patches `app.module.ts` (imports `SharedModule`) and `main.ts` (`app.useGlobalFilters(new ApiExceptionFilter())` before `app.listen`). Both patches are idempotent and skipped with a warning when the file is missing.
+6. With `jwt`, writes `<backendAppPath>/test/app.e2e-spec.ts` from `assets/apps/backend/test/app.e2e-spec.jwt.ts`: the NestJS template's sample expects `GET /` to answer 200 without a token, which the global guard refuses. The new spec checks 401 without a token and with an invalid one, and 200 with a token signed by the app's `JwtService` (so it uses the app's `JWT_SECRET`). It replaces only the untouched template sample; a spec the project changed is kept unless `--force`. Like the app, `npm run test:e2e` needs `JWT_SECRET` in `<backendAppPath>/.env` and Postgres running.
 
 Afterwards, run `npm run format` at the repository root.
 

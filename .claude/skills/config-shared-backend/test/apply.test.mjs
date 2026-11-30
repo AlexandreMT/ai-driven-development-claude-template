@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import apply from '../scripts/apply.js';
 
-const { ensureDependencies, planSharedBackendAssets, requiredBackendDependencies } = apply;
+const { ensureDependencies, isTemplateE2eSpec, planSharedBackendAssets, requiredBackendDependencies, writeE2eSpec } = apply;
 const skillDir = join(dirname(fileURLToPath(import.meta.url)), '..');
 const scriptPath = join(skillDir, 'scripts', 'apply.js');
 const readAsset = (name) => readFile(join(skillDir, 'assets', 'apps', 'backend', 'src', 'shared', name), 'utf8');
@@ -129,4 +129,50 @@ test('only jwt copies the shared check, and the barrel exports it', async () => 
   assert.ok(planSharedBackendAssets('jwt').some((a) => a.to === 'auth/jwt-secret.config.ts'));
   assert.ok(!planSharedBackendAssets('none').some((a) => a.to.includes('jwt-secret')));
   assert.match(await readAsset('auth/index.ts'), /export \* from '\.\/jwt-secret\.config'/);
+});
+
+const NEST_SAMPLE_E2E = `it('/ (GET)', () => {
+  return request(app.getHttpServer())
+    .get('/')
+    .expect(200)
+    .expect('Hello World!');
+});
+`;
+
+test('with jwt, the template e2e sample is replaced by a spec that sends a JWT', async () => {
+  const rootDir = await mkdtemp(join(os.tmpdir(), 'shared-backend-e2e-'));
+  try {
+    const spec = join(rootDir, 'apps/backend/test/app.e2e-spec.ts');
+    await mkdir(dirname(spec), { recursive: true });
+    await writeFile(spec, NEST_SAMPLE_E2E);
+    const ctx = { rootDir, backendAppPath: 'apps/backend', force: false };
+
+    writeE2eSpec(ctx, 'none');
+    assert.equal(await readFile(spec, 'utf8'), NEST_SAMPLE_E2E);
+
+    writeE2eSpec(ctx, 'jwt');
+    const written = await readFile(spec, 'utf8');
+    assert.match(written, /\.expect\(401\)/);
+    assert.match(written, /app\.get\(JwtService\)\.sign\(/);
+    assert.match(written, /Authorization', `Bearer \$\{token\}`/);
+    assert.ok(!isTemplateE2eSpec(written));
+
+    const changed = `${written}\n// project test\n`;
+    await writeFile(spec, changed);
+    writeE2eSpec(ctx, 'jwt');
+    assert.equal(await readFile(spec, 'utf8'), changed, 'a spec the project changed is kept');
+    writeE2eSpec({ ...ctx, force: true }, 'jwt');
+    assert.equal(await readFile(spec, 'utf8'), written);
+  } finally {
+    await rm(rootDir, { recursive: true, force: true });
+  }
+});
+
+test('the jwt e2e spec imports only files the jwt variant copies', async () => {
+  const spec = await readFile(join(skillDir, 'assets', 'apps', 'backend', 'test', 'app.e2e-spec.jwt.ts'), 'utf8');
+  const local = [...spec.matchAll(/from '\.\/\.\.\/src\/shared\/([^']+)'/g)].map((m) => `${m[1]}.ts`);
+  const copied = planSharedBackendAssets('jwt').map((entry) => entry.to);
+  assert.ok(local.length > 0);
+  for (const file of local) assert.ok(copied.includes(file), `${file} is copied with jwt`);
+  assert.ok(isTemplateE2eSpec(NEST_SAMPLE_E2E));
 });
