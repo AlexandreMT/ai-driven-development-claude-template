@@ -68,6 +68,7 @@ export function buildSteps(answers) {
       commands: [
         ['npm', '--workspace', 'apps/backend', 'run', 'prisma:generate'],
         ['npm', 'run', 'build'],
+        ['npm', 'run', 'lint'],
         ['npm', 'test'],
       ],
     },

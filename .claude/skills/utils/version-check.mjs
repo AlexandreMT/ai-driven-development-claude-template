@@ -13,6 +13,9 @@ import { compareVersions, isStableVersion, latestStableVersion, npmView } from '
 // After they ran, config-project resolves every package the kit adds to the latest stable release
 // and checks the peerDependencies both ways inside each workspace (kit on kit, kit on scaffold,
 // scaffold on kit). A conflict is the user's decision; a decision can only move a kit package.
+// The one exception is a scaffold tool's peer (SCAFFOLD_TOOL_PEERS): the scaffolders are separate
+// templates, so one can install a peer that another one's tooling rejects; that conflict's
+// decision can move the scaffold's peer (`scaffoldOverrides`).
 // The decided table is the only source of versions for the kit's installs (`decidedSpec`).
 
 const require = createRequire(import.meta.url);
@@ -51,6 +54,14 @@ export function planVersionGroups() {
   return [databasePackages().prisma];
 }
 
+// Tools a scaffold package brings in as its own dependency (`via` declares `tool`), whose peer the
+// scaffolds check nowhere else. npm hoists the tool to the root, so it loads `peer` from the root
+// workspace when the root declares it (else from the workspace that declares `via`). Example:
+// create-turbo puts typescript in the root, and the typescript-eslint that create-next-app's
+// eslint-config-next brings refuses to load with a typescript outside its peer range, so the
+// frontend lint fails. A conflict found here may move that scaffold peer (`scaffoldOverrides`).
+export const SCAFFOLD_TOOL_PEERS = [{ via: 'eslint-config-next', tool: 'typescript-eslint', peer: 'typescript' }];
+
 async function mapLimit(items, limit, fn) {
   const results = new Array(items.length);
   let next = 0;
@@ -80,14 +91,14 @@ function rangeEvaluator(view) {
   return { matching, accepts };
 }
 
-function checkContext(view, kitNames, groups) {
+function checkContext(view, kitNames, groups, toolPeers = SCAFFOLD_TOOL_PEERS) {
   const groupOf = new Map();
   for (const group of groups) {
     const members = group.filter((name) => kitNames.includes(name));
     for (const name of members) groupOf.set(name, members);
   }
   const together = (name, version) => Object.fromEntries((groupOf.get(name) ?? [name]).map((member) => [member, version]));
-  return { view, ranges: rangeEvaluator(view), groupOf, together };
+  return { view, ranges: rangeEvaluator(view), groupOf, together, toolPeers };
 }
 
 const kitNamesOf = (targets) => unique(Object.values(targets).flat());
@@ -96,7 +107,7 @@ const kitNamesOf = (targets) => unique(Object.values(targets).flat());
 // only kit packages: the peer to the newest release inside the range, or the dependent to its
 // newest release (up to `ceiling`, its latest) that accepts the peer; or both stay.
 async function peerConflict({ view, ranges, together }, pair) {
-  const { workspace, name, version, peer, peerRange, peerVersion, ceiling, nameFixed, peerFixed } = pair;
+  const { workspace, name, version, peer, peerRange, peerVersion, ceiling, nameFixed, peerFixed, via } = pair;
   const options = [];
 
   const compatiblePeer = peerFixed ? undefined : newest(await ranges.matching(peer, peerRange));
@@ -129,11 +140,11 @@ async function peerConflict({ view, ranges, together }, pair) {
 
   options.push({
     id: 'force-latest',
-    label: `Keep ${name} ${version} and ${peer} ${peerVersion} anyway: writes legacy-peer-deps=true to the project .npmrc so npm installs both; the build or the tests may fail. The choice can be changed with --redecide until verify passes`,
+    label: `Keep ${name} ${version} and ${peer} ${peerVersion} anyway: writes legacy-peer-deps=true to the project .npmrc so npm installs both; the build, the lint or the tests may fail. The choice can be changed with --redecide until verify passes`,
     changes: {},
   });
   const scaffold = [...(nameFixed ? [name] : []), ...(peerFixed ? [peer] : [])];
-  return { kind: 'peer', workspace, package: name, version, peer, peerRange, peerVersion, scaffold, options };
+  return { kind: 'peer', workspace, package: name, version, peer, peerRange, peerVersion, scaffold, ...(via ? { via } : {}), options };
 }
 
 // In each workspace, every pair where a package's peer range rejects the version its peer has
@@ -145,11 +156,15 @@ async function findConflicts(context, { facts, targets, versions, resolved, peer
     if (!(key in peers)) peers[key] = (await context.view(key, 'peerDependencies')) ?? {};
     return peers[key];
   };
+  const presentIn = (workspace) => ({
+    ...(facts[workspace] ?? {}),
+    ...Object.fromEntries((targets[workspace] ?? []).map((name) => [name, versions[name]])),
+  });
   const found = [];
   const seen = new Set();
   for (const workspace of unique([...Object.keys(facts), ...Object.keys(targets)])) {
     const fixed = facts[workspace] ?? {};
-    const present = { ...fixed, ...Object.fromEntries((targets[workspace] ?? []).map((name) => [name, versions[name]])) };
+    const present = presentIn(workspace);
     const names = Object.keys(present);
     await mapLimit(names, VIEW_CONCURRENCY, (name) => peersOf(name, present[name]));
     for (const name of names) {
@@ -174,7 +189,73 @@ async function findConflicts(context, { facts, targets, versions, resolved, peer
       }
     }
   }
+  found.push(...(await findToolConflicts(context, { facts, presentIn, peersOf, involves, seen })));
   return mapLimit(found, VIEW_CONCURRENCY, (pair) => peerConflict(context, pair));
+}
+
+// The SCAFFOLD_TOOL_PEERS pairs whose peer range rejects the peer the tool loads. The tool is at
+// the newest release of the range `via` declares for it (what npm installs). The tool is a
+// scaffold fact; its peer may move, even when the scaffold installed it.
+async function findToolConflicts(context, { facts, presentIn, peersOf, involves, seen }) {
+  const found = [];
+  for (const { via, tool, peer } of context.toolPeers) {
+    const viaWorkspace = Object.keys(facts).find((workspace) => via in facts[workspace]);
+    if (!viaWorkspace) continue;
+    const peerWorkspace = peer in presentIn('.') ? '.' : viaWorkspace;
+    const peerVersion = presentIn(peerWorkspace)[peer];
+    const key = `${tool}>${peer}`;
+    if (!peerVersion || seen.has(key) || (involves && !involves.includes(peer))) continue;
+    const toolRange = ((await context.view(`${via}@${facts[viaWorkspace][via]}`, 'dependencies')) ?? {})[tool];
+    const toolVersion = toolRange && newest(await context.ranges.matching(tool, toolRange));
+    const peerRange = toolVersion && (await peersOf(tool, toolVersion))[peer];
+    if (!peerRange || (await context.ranges.accepts(peer, peerRange, peerVersion))) continue;
+    seen.add(key);
+    found.push({
+      workspace: peerWorkspace,
+      name: tool,
+      version: toolVersion,
+      peer,
+      peerRange,
+      peerVersion,
+      ceiling: toolVersion,
+      nameFixed: true,
+      peerFixed: false,
+      via,
+    });
+  }
+  return found;
+}
+
+// Scaffold packages the decisions move: the peer of a decided SCAFFOLD_TOOL_PEERS conflict (one
+// with `via`) that the scaffold installed in the conflict's workspace, when the chosen option
+// changes it. Each is { workspace, name, version } at the decided version. A decision on any
+// other conflict never moves a scaffold package, even one with the same name.
+export function scaffoldOverrides(state) {
+  const overrides = [];
+  for (const conflict of state.conflicts ?? []) {
+    if (conflict.kind === 'choice' || !conflict.via) continue;
+    if (!(conflict.peer in (chosenOption(state, conflict)?.changes ?? {}))) continue;
+    const installed = state.scaffold?.[conflict.workspace]?.[conflict.peer];
+    const version = state.decided?.[conflict.peer];
+    if (!installed || !version || version === installed) continue;
+    if (overrides.some((entry) => entry.workspace === conflict.workspace && entry.name === conflict.peer)) continue;
+    overrides.push({ workspace: conflict.workspace, name: conflict.peer, version });
+  }
+  return overrides;
+}
+
+// Every scaffold peer a SCAFFOLD_TOOL_PEERS conflict could move, with the exact version its
+// manifest should pin: the decided one when a decision moves it (`moved`), else the scaffold's.
+function scaffoldPins(state) {
+  const overrides = scaffoldOverrides(state);
+  const pins = [];
+  for (const conflict of state.conflicts ?? []) {
+    const installed = conflict.via && state.scaffold?.[conflict.workspace]?.[conflict.peer];
+    if (!installed || pins.some((entry) => entry.workspace === conflict.workspace && entry.name === conflict.peer)) continue;
+    const override = overrides.find((entry) => entry.workspace === conflict.workspace && entry.name === conflict.peer);
+    pins.push({ workspace: conflict.workspace, name: conflict.peer, version: override?.version ?? installed, moved: Boolean(override) });
+  }
+  return pins;
 }
 
 // `targets`: the kit packages per workspace (already without the scaffold's own packages).
@@ -401,7 +482,7 @@ export async function syncLegacyPeerDeps(rootDir, state) {
 // `name  version  (latest X)` for every kit package the decided table keeps below its latest release.
 export function versionTable(state) {
   const rows = Object.keys(state.decided)
-    .filter((name) => state.decided[name] !== state.resolved[name])
+    .filter((name) => state.resolved[name] !== undefined && state.decided[name] !== state.resolved[name])
     .sort()
     .map((name) => [name, state.decided[name], `(latest ${state.resolved[name]})`]);
   const widths = [0, 1].map((column) => Math.max(0, ...rows.map((row) => row[column].length)));
@@ -410,7 +491,11 @@ export function versionTable(state) {
 
 // Lines that explain a conflict and its options to the user.
 export function describeConflict(conflict) {
-  const template = (name) => (conflict.scaffold?.includes(name) ? ' (installed by the template)' : '');
+  const template = (name) => {
+    if (conflict.via && name === conflict.package) return ` (brought by ${conflict.via}, installed by the template)`;
+    if (conflict.via && name === conflict.peer) return ' (installed by the template; this decision can move it)';
+    return conflict.scaffold?.includes(name) ? ' (installed by the template)' : '';
+  };
   const head =
     conflict.kind === 'choice'
       ? `Version choice ${conflictKey(conflict)}: the decisions set ${conflict.package} to ${Object.keys(conflict.versions).join(' and ')}.`
@@ -507,17 +592,25 @@ export async function alignInstalledProject({ rootDir, run }) {
   if (state.installed) {
     const manifests = [];
     const rewritten = new Set();
+    const pinned = scaffoldPins(state);
     for (const { workspace, pkg } of workspaces) {
       let changed = false;
-      for (const name of state.targets?.[workspace] ?? []) {
-        if (!state.decided[name]) continue;
-        const range = rangeOfDecided(state, name);
+      const write = (name, range, { onlyExact = false } = {}) => {
         for (const group of ['dependencies', 'devDependencies']) {
-          if (pkg[group]?.[name] === undefined || pkg[group][name] === range) continue;
+          const declared = pkg[group]?.[name];
+          if (declared === undefined || declared === range || (onlyExact && !EXACT_VERSION.test(declared))) continue;
           pkg[group][name] = range;
           changed = true;
           rewritten.add(`${name}@${range}`);
         }
+      };
+      for (const name of state.targets?.[workspace] ?? []) {
+        if (state.decided[name]) write(name, rangeOfDecided(state, name));
+      }
+      // A scaffold peer a decision moves is pinned to the decided version; once no decision moves
+      // it, a pin the kit wrote goes back to the scaffold's version (the scaffold's range stays).
+      for (const { name, version, moved } of pinned.filter((entry) => entry.workspace === workspace)) {
+        write(name, version, { onlyExact: !moved });
       }
       if (changed) manifests.push({ workspace, pkg });
     }

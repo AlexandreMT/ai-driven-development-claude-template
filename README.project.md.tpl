@@ -45,6 +45,7 @@ The backend protects every route with a JWT guard; open routes are marked `@Publ
 ## Scripts
 
 - `npm run build`
+- `npm run lint`
 - `npm test`
 - `npm --workspace apps/backend run prisma:generate`
 

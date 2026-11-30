@@ -18,6 +18,7 @@ TurboRepo monorepo: Next.js (App Router, `src/`) with Tailwind CSS and next-intl
 
 - `npm run dev`: starts Postgres via Docker and both apps
 - `npm run build`
+- `npm run lint`
 - `npm test`
 - `npm --workspace apps/backend run prisma:generate`
 

@@ -13,6 +13,7 @@ import {
   decidedRange,
   decidedSpec,
   decidedSpecs,
+  describeConflict,
   projectInstallArgs,
   ensureVersionCheck,
   planPackageTargets,
@@ -21,15 +22,17 @@ import {
   readScaffoldFacts,
   recordDecisions,
   alignInstalledProject,
+  scaffoldOverrides,
   settleVersionCheck,
   syncLegacyPeerDeps,
   undecidedConflicts,
   versionTable,
 } from '../version-check.mjs';
 
-// Fake registry: each package's releases with their peerDependencies, and the versions npm
-// matches for each range the check asks about (`npm view <name>@<range> version`).
-function fakeRegistry(packages, ranges = {}) {
+// Fake registry: each package's releases with their peerDependencies, the versions npm matches
+// for each range the check asks about (`npm view <name>@<range> version`), and the dependencies
+// of a release (`npm view <name>@<version> dependencies`, keyed `<name>@<version>`).
+function fakeRegistry(packages, ranges = {}, dependencies = {}) {
   const calls = [];
   const view = async (spec, field) => {
     calls.push(`${spec} ${[field].flat().join(',')}`);
@@ -37,6 +40,7 @@ function fakeRegistry(packages, ranges = {}) {
     const releases = packages[name] ?? assert.fail(`unexpected package ${name}`);
     if (field === 'versions') return Object.keys(releases);
     if (field === 'peerDependencies') return releases[selector] ?? assert.fail(`unexpected version ${spec}`);
+    if (field === 'dependencies') return dependencies[spec] ?? assert.fail(`unexpected dependencies of ${spec}`);
     if (field === 'version') {
       if (!(spec in ranges)) assert.fail(`unexpected range ${spec}`);
       return ranges[spec];
@@ -626,6 +630,132 @@ test('the force-latest option says it relaxes the peer checks in .npmrc', async 
   const force = conflicts[0].options.find((option) => option.id === 'force-latest');
   assert.match(force.label, /legacy-peer-deps=true/);
   assert.match(force.label, /\.npmrc/);
-  assert.match(force.label, /the build or the tests may fail/);
+  assert.match(force.label, /the build, the lint or the tests may fail/);
   assert.match(force.label, /--redecide until verify passes/);
+});
+
+// create-turbo's root typescript and the typescript-eslint that create-next-app's
+// eslint-config-next brings: a scaffold tool's peer, checked against the root workspace.
+const TOOL_STACK = {
+  'eslint-config-next': { '16.4.6': {} },
+  'typescript-eslint': { '8.46.0': { typescript: '>=4.8.4 <6.0.0' }, '8.74.0': { typescript: '>=4.8.4 <6.1.0' } },
+  typescript: TEST_STACK.typescript,
+};
+const TOOL_RANGES = {
+  'typescript-eslint@^8.46.0': ['8.46.0', '8.74.0'],
+  'typescript@>=4.8.4 <6.1.0': ['5.9.3', '6.0.2', '6.0.3'],
+};
+const TOOL_DEPENDENCIES = { 'eslint-config-next@16.4.6': { 'typescript-eslint': '^8.46.0', 'eslint-plugin-react': '^7.37.0' } };
+const toolRegistry = () => fakeRegistry(TOOL_STACK, TOOL_RANGES, TOOL_DEPENDENCIES);
+const toolFacts = (rootTypescript = '7.0.2') => ({
+  ...(rootTypescript ? { '.': { typescript: rootTypescript } } : {}),
+  'apps/frontend': { 'eslint-config-next': '16.4.6', typescript: '5.9.3' },
+});
+
+test("a scaffold tool that rejects the root's scaffold peer is a conflict that can move that peer", async () => {
+  const { view } = toolRegistry();
+  const { conflicts } = await checkProject({ facts: toolFacts(), targets: {}, view });
+  assert.equal(conflicts.length, 1);
+  const [conflict] = conflicts;
+  assert.deepEqual(
+    { ...conflict, options: undefined },
+    {
+      kind: 'peer',
+      workspace: '.',
+      package: 'typescript-eslint',
+      version: '8.74.0',
+      peer: 'typescript',
+      peerRange: '>=4.8.4 <6.1.0',
+      peerVersion: '7.0.2',
+      scaffold: ['typescript-eslint'],
+      via: 'eslint-config-next',
+      options: undefined,
+    },
+  );
+  // The tool never moves (the template chose it); the scaffold's root typescript can.
+  assert.deepEqual(options(conflict), [
+    ['peer-compatible', { typescript: '6.0.3' }],
+    ['force-latest', {}],
+  ]);
+  assert.deepEqual(describeConflict(conflict)[0], 'Version conflict typescript-eslint>typescript in .: typescript-eslint 8.74.0 (brought by eslint-config-next, installed by the template) needs typescript ">=4.8.4 <6.1.0", and typescript is 7.0.2 (installed by the template; this decision can move it).');
+});
+
+test('a scaffold tool whose peer range accepts the peer it loads is no conflict', async () => {
+  // The root typescript inside the range.
+  assert.deepEqual((await checkProject({ facts: toolFacts('6.0.3'), targets: {}, view: toolRegistry().view })).conflicts, []);
+  // No root typescript: the tool loads the one of the workspace that declares eslint-config-next.
+  assert.deepEqual((await checkProject({ facts: toolFacts(null), targets: {}, view: toolRegistry().view })).conflicts, []);
+  // No eslint-config-next: nothing to look up.
+  const plain = toolRegistry();
+  assert.deepEqual((await checkProject({ facts: { '.': { typescript: '7.0.2' } }, targets: {}, view: plain.view })).conflicts, []);
+  assert.equal(plain.calls.some((call) => call.endsWith(' dependencies')), false);
+});
+
+test('a decision on a scaffold tool conflict moves the scaffold peer; no other decision does', async () => {
+  const registry = fakeRegistry({ ...TOOL_STACK, 'ts-jest': TEST_STACK['ts-jest'], jest: TEST_STACK.jest }, { ...TOOL_RANGES, ...TEST_STACK_RANGES }, TOOL_DEPENDENCIES);
+  const targets = { [KERNEL]: ['ts-jest', 'typescript', 'jest'] };
+  const first = await ensureVersionCheck({ rootDir, targets, readFacts: async () => toolFacts(), view: registry.view });
+  assert.deepEqual(undecidedConflicts(first).map((c) => `${c.package}>${c.peer}`).sort(), ['ts-jest>typescript', 'typescript-eslint>typescript']);
+
+  // Both take typescript 6.0.3: the kernel installs it and the root's scaffold typescript moves to it.
+  const both = recordDecisions(first, { 'ts-jest>typescript': 'peer-compatible', 'typescript-eslint>typescript': 'peer-compatible' });
+  await writeState(both);
+  const settled = await settleVersionCheck({ rootDir, view: registry.view });
+  assert.deepEqual(undecidedConflicts(settled), []);
+  assert.equal(settled.decided.typescript, '6.0.3');
+  assert.deepEqual(scaffoldOverrides(settled), [{ workspace: '.', name: 'typescript', version: '6.0.3' }]);
+
+  // Keeping the root typescript: the kernel's decision alone never moves a scaffold package.
+  const kept = recordDecisions(first, { 'ts-jest>typescript': 'peer-compatible', 'typescript-eslint>typescript': 'force-latest' });
+  assert.equal(kept.decided.typescript, '6.0.3');
+  assert.deepEqual(scaffoldOverrides(kept), []);
+  assert.deepEqual(scaffoldOverrides(first), []);
+});
+
+// An installed project whose root typescript is the subject of a scaffold tool conflict.
+const toolConflictState = (decision, overrides = {}) => {
+  const conflict = {
+    kind: 'peer',
+    workspace: '.',
+    package: 'typescript-eslint',
+    version: '8.74.0',
+    peer: 'typescript',
+    peerRange: '>=4.8.4 <6.1.0',
+    peerVersion: '7.0.2',
+    scaffold: ['typescript-eslint'],
+    via: 'eslint-config-next',
+    options: [
+      { id: 'peer-compatible', label: 'x', changes: { typescript: '6.0.3' } },
+      { id: 'force-latest', label: 'y', changes: {} },
+    ],
+  };
+  const base = { scaffold: toolFacts(), targets: {}, resolved: {}, conflicts: [conflict], decisions: {}, decided: {} };
+  return { ...recordDecisions(base, { 'typescript-eslint>typescript': decision }), installed: {}, ...overrides };
+};
+const writeToolProject = async (state, rootRange) => {
+  await writeJson('package.json', { name: 'root', workspaces: ['apps/*'], devDependencies: { typescript: rootRange, turbo: '^2.6.0' } });
+  await writeJson('apps/frontend/package.json', { devDependencies: { 'eslint-config-next': '16.4.6', typescript: '^5' } });
+  await writeFile(path.join(rootDir, 'package-lock.json'), '{}');
+  await writeState(state);
+};
+
+test('a redecide pins the scaffold peer it moves, and a pin the kit wrote goes back when nothing moves it', async () => {
+  const calls = [];
+  const run = async (argv) => calls.push(argv.join(' '));
+
+  await writeToolProject(toolConflictState('peer-compatible'), '7.0.2');
+  assert.deepEqual((await alignInstalledProject({ rootDir, run })).rewritten, ['typescript@6.0.3']);
+  assert.equal((await readManifest('.')).devDependencies.typescript, '6.0.3');
+  assert.equal((await readManifest('apps/frontend')).devDependencies.typescript, '^5');
+  assert.deepEqual(calls, ['npm install']);
+
+  calls.length = 0;
+  await writeToolProject(toolConflictState('force-latest'), '6.0.3');
+  assert.deepEqual((await alignInstalledProject({ rootDir, run })).rewritten, ['typescript@7.0.2']);
+  assert.equal((await readManifest('.')).devDependencies.typescript, '7.0.2');
+
+  // The scaffold's own range stays when no decision moves the peer.
+  await writeToolProject(toolConflictState('force-latest'), '^7.0.2');
+  assert.deepEqual((await alignInstalledProject({ rootDir, run })).rewritten, []);
+  assert.equal((await readManifest('.')).devDependencies.typescript, '^7.0.2');
 });

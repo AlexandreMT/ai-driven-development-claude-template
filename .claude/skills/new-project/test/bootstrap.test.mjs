@@ -60,6 +60,16 @@ test('buildSteps uses the default theme script and skips review-translations for
   assert.equal(steps.some((s) => s.id === 'review-translations'), false);
 });
 
+test('buildSteps verify generates the Prisma client, then builds, lints and tests', () => {
+  const verify = buildSteps(answers()).find((s) => s.id === 'verify');
+  assert.deepEqual(verify.commands, [
+    ['npm', '--workspace', 'apps/backend', 'run', 'prisma:generate'],
+    ['npm', 'run', 'build'],
+    ['npm', 'run', 'lint'],
+    ['npm', 'test'],
+  ]);
+});
+
 test('buildSteps adds review-translations after config-i18n for a language the kit does not ship', () => {
   const ids = buildSteps(answers({ locales: ['pt-BR', 'es'] })).map((s) => s.id);
   assert.equal(ids[ids.indexOf('config-i18n') + 1], 'review-translations');

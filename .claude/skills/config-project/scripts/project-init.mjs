@@ -19,6 +19,7 @@ import {
   planPackageTargets,
   planVersionGroups,
   readScaffoldFacts,
+  scaffoldOverrides,
   syncLegacyPeerDeps,
   undecidedConflicts,
   VERSION_CHECK_PATH,
@@ -445,6 +446,21 @@ async function ensureDependency({ rootDir, packageJsonPath, depName, dev, cwd })
     await runCommand('npm', ['install', ...(dev ? ['-D'] : []), ...args], cwd);
   }
   return true;
+}
+
+// Pins each scaffold package a version decision moved (a scaffold tool's peer, such as the root
+// typescript that eslint-config-next's typescript-eslint rejects) to its decided version, exact,
+// in the dependency group the scaffold declared it in. Already pinned: nothing runs.
+async function applyScaffoldOverrides(rootDir, overrides) {
+  for (const { workspace, name, version } of overrides) {
+    const cwd = path.join(rootDir, workspace);
+    const pkg = await readJson(path.join(cwd, 'package.json'));
+    const dev = pkg.devDependencies?.[name] !== undefined;
+    if ((dev ? pkg.devDependencies : pkg.dependencies)?.[name] === version) continue;
+    console.log(`Moving the scaffold's ${name} to ${version} in ${workspace}, as the version decision chose...`);
+    await runCommand('npm', ['install', ...(dev ? ['-D'] : []), '--save-exact', `${name}@${version}`], cwd);
+    activeRunLogger?.step(`${name} moved to ${version} in ${workspace} (version decision on a scaffold tool's peer).`);
+  }
 }
 
 async function readPackageName(packageJsonPath) {
@@ -1323,6 +1339,7 @@ async function main() {
       console.log('No force-latest decision is left: legacy-peer-deps=true removed from .npmrc.');
       logger.step('legacy-peer-deps=true removed from .npmrc: no force-latest decision is left.');
     }
+    await applyScaffoldOverrides(rootDir, scaffoldOverrides(versions));
 
     for (const depName of ROOT_DEV_PACKAGES) {
       const installed = await ensureDependency({
