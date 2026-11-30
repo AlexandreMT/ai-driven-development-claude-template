@@ -18,7 +18,6 @@ import {
   planPackageTargets,
   planVersionGroups,
   projectRange,
-  projectSpec,
   readScaffoldFacts,
   recordDecisions,
   alignInstalledProject,
@@ -434,9 +433,7 @@ test('a package added after the bootstrap takes the range the project declares, 
   assert.equal(await projectRange(rootDir, 'jest'), '^30.5.2');
   // Kept below its latest release (7.0.2): exact, so it cannot float up.
   assert.equal(await projectRange(rootDir, 'typescript'), '6.0.3');
-  assert.equal(await projectSpec(rootDir, 'turbo'), 'turbo@^2.6.0');
-  assert.equal(await projectSpec(rootDir, 'typescript'), 'typescript@6.0.3');
-  await assert.rejects(projectSpec(rootDir, 'next'), { message: 'next has no decided version; run /new-project' });
+  await assert.rejects(projectRange(rootDir, 'next'), { message: 'next has no decided version; run /new-project' });
 });
 
 test('clearing a decision asks the conflict again and restores its versions', () => {

@@ -253,10 +253,14 @@ async function backendDependencyRanges(pkg, { prismaVersion = '', rangeOf } = {}
   const prismaNames = [...PRISMA_PACKAGES.dependencies, ...PRISMA_PACKAGES.devDependencies];
 
   // An explicit --prisma-version wins; else the missing Prisma packages follow a declared one.
+  // An exact version stays exact (written as is, saved with --save-exact).
   const declaredPrisma = prismaNames.map((name) => declared[name]).find(Boolean);
-  let prisma = prismaVersion
-    ? { range: toVersionRange(prismaVersion), spec: prismaVersion }
-    : declaredPrisma && { range: toVersionRange(declaredPrisma), spec: declaredPrisma };
+  const given = prismaVersion || declaredPrisma;
+  let prisma = given && {
+    range: EXACT_VERSION.test(given) ? given : toVersionRange(given),
+    spec: given,
+    exact: EXACT_VERSION.test(given),
+  };
   if (!prisma && prismaNames.some((name) => !declared[name])) {
     const range = await rangeOf('prisma');
     prisma = { range, spec: range.replace(/^\^/, ''), exact: EXACT_VERSION.test(range) };

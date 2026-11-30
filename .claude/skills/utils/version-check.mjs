@@ -606,11 +606,6 @@ export async function projectInstallArgs(rootDir, names) {
   return saveBatches(specs, exact);
 }
 
-export async function projectSpec(rootDir, name) {
-  const range = await declaredRange(rootDir, name);
-  return range ? `${name}@${range}` : decidedSpec(rootDir, name);
-}
-
 // The scaffold as installed: per workspace, every package its package.json declares (local
 // workspace packages and file:/link:/workspace: ranges aside), at the version in node_modules
 // (the workspace's, else the root's) when it matches the declared range, else the newest release

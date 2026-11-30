@@ -45,11 +45,22 @@ test('declared ranges are kept and the prisma packages follow the declared one',
   assert.deepEqual(lookups, []);
 });
 
-test('an explicit prisma version wins', async () => {
+test('an explicit prisma version wins, kept exact when it is exact', async () => {
   const r = await backendDependencyRanges({ dependencies: {}, devDependencies: {} }, { rangeOf, prismaVersion: '7.9.0' });
-  assert.equal(r.dependencies['@prisma/client'], '^7.9.0');
-  assert.equal(r.devDependencies.prisma, '^7.9.0');
+  assert.equal(r.dependencies['@prisma/client'], '7.9.0');
+  assert.equal(r.devDependencies.prisma, '7.9.0');
   assert.deepEqual(r.added.devDependencies, ['prisma@7.9.0', 'tsx@4.23.15']);
+  assert.deepEqual(r.added.exact, ['@prisma/client@7.9.0', '@prisma/adapter-pg@7.9.0', 'prisma@7.9.0']);
+  const ranged = await backendDependencyRanges({ dependencies: {}, devDependencies: {} }, { rangeOf, prismaVersion: '^7.9.0' });
+  assert.equal(ranged.devDependencies.prisma, '^7.9.0');
+  assert.deepEqual(ranged.added.exact, []);
+});
+
+test('missing prisma packages follow a declared exact prisma version exactly', async () => {
+  const r = await backendDependencyRanges({ dependencies: { '@prisma/client': '7.4.2' }, devDependencies: {} }, { rangeOf });
+  assert.deepEqual(r.dependencies, { '@prisma/client': '7.4.2', '@prisma/adapter-pg': '7.4.2', pg: '^8.23.1', dotenv: '^18.0.10' });
+  assert.equal(r.devDependencies.prisma, '7.4.2');
+  assert.deepEqual(r.added.exact, ['@prisma/adapter-pg@7.4.2', 'prisma@7.4.2']);
 });
 
 test('a missing decided version fails instead of guessing', async () => {
