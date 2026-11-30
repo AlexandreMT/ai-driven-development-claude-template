@@ -129,7 +129,7 @@ async function peerConflict({ view, ranges, together }, pair) {
 
   options.push({
     id: 'force-latest',
-    label: `Keep ${name} ${version} and ${peer} ${peerVersion} anyway: writes legacy-peer-deps=true to the project .npmrc so npm installs both; the build may fail`,
+    label: `Keep ${name} ${version} and ${peer} ${peerVersion} anyway: writes legacy-peer-deps=true to the project .npmrc so npm installs both; the build or the tests may fail. The choice can be changed with --redecide until verify passes`,
     changes: {},
   });
   const scaffold = [...(nameFixed ? [name] : []), ...(peerFixed ? [peer] : [])];
@@ -327,9 +327,11 @@ export function recordDecisions(state, decisions) {
   return { ...next, decided: decideVersions(next) };
 }
 
-// The user asked to decide `key` again (allowed only before config-project installs anything):
-// its decision is removed, so the conflict is asked again.
-export function clearDecision(state, key) {
+// The user asked to decide `key` again: its decision is removed, so the conflict is asked again.
+// `installed`: the decided versions are already installed (config-project completed). The table
+// they follow is kept as `installed` until reinstallChangedVersions brings the project in line; a
+// force-latest decision there means the kit wrote legacy-peer-deps=true to .npmrc.
+export function clearDecision(state, key, { installed = false } = {}) {
   if (!state.conflicts.some((conflict) => conflictKey(conflict) === key)) {
     const known = state.conflicts.map(conflictKey).join(', ') || 'none';
     throw new Error(`no version conflict "${key}" (conflicts: ${known})`);
@@ -337,29 +339,49 @@ export function clearDecision(state, key) {
   if (!state.decisions[key]) throw new Error(`${key} is not decided; answer it with --version-decision`);
   const { [key]: _cleared, ...decisions } = state.decisions;
   const next = { ...state, decisions };
+  if (installed) {
+    next.installed = state.installed ?? state.decided;
+    if (isForced(state)) next.legacyPeerDeps = true;
+  }
   return { ...next, decided: decideVersions(next) };
 }
 
 const LEGACY_PEER_DEPS = 'legacy-peer-deps=true';
 
+const isForced = (state) => state.conflicts.some((conflict) => chosenOption(state, conflict)?.id === 'force-latest');
+const LEGACY_PEER_DEPS_LINE = /^\s*legacy-peer-deps\s*=/;
+
 // A force-latest decision keeps a peer conflict on purpose, which plain `npm install` refuses
-// (ERESOLVE). It sets legacy-peer-deps=true in the project root .npmrc; other lines stay.
-// Returns whether the file changed.
-export async function ensureLegacyPeerDeps(rootDir, state) {
-  const forced = state.conflicts.some((conflict) => chosenOption(state, conflict)?.id === 'force-latest');
-  if (!forced) return false;
+// (ERESOLVE). While one is decided, the project root .npmrc has legacy-peer-deps=true, and the
+// version table records the line as the kit's (`legacyPeerDeps`). Once none is, the kit's line
+// is removed (a file left with no line is deleted); other lines, and a line the kit did not
+// write, stay. Writes the table when that changes. Returns 'added', 'removed' or null.
+export async function syncLegacyPeerDeps(rootDir, state) {
+  const forced = isForced(state);
+  if (!forced && !state.legacyPeerDeps) return null;
   const file = path.join(rootDir, '.npmrc');
   const current = await fs.readFile(file, 'utf8').catch((error) => {
     if (error.code === 'ENOENT') return '';
     throw error;
   });
   const lines = current.split(/\r?\n/).filter((line, index, all) => line !== '' || index < all.length - 1);
-  const at = lines.findIndex((line) => /^\s*legacy-peer-deps\s*=/.test(line));
-  if (at !== -1 && lines[at].replace(/\s/g, '') === LEGACY_PEER_DEPS) return false;
-  if (at === -1) lines.push(LEGACY_PEER_DEPS);
-  else lines[at] = LEGACY_PEER_DEPS;
-  await fs.writeFile(file, `${lines.join('\n')}\n`);
-  return true;
+  const at = lines.findIndex((line) => LEGACY_PEER_DEPS_LINE.test(line));
+  let change = null;
+  if (forced && !(at !== -1 && lines[at].replace(/\s/g, '') === LEGACY_PEER_DEPS)) {
+    if (at === -1) lines.push(LEGACY_PEER_DEPS);
+    else lines[at] = LEGACY_PEER_DEPS;
+    await fs.writeFile(file, `${lines.join('\n')}\n`);
+    change = 'added';
+  } else if (!forced && at !== -1 && lines[at].replace(/\s/g, '') === LEGACY_PEER_DEPS) {
+    lines.splice(at, 1);
+    if (lines.some((line) => line.trim() !== '')) await fs.writeFile(file, `${lines.join('\n')}\n`);
+    else await fs.rm(file);
+    change = 'removed';
+  }
+  const { legacyPeerDeps: _owned, ...rest } = state;
+  const next = forced ? { ...state, legacyPeerDeps: true } : rest;
+  if (JSON.stringify(next) !== JSON.stringify(state)) await writeVersionCheck(rootDir, next);
+  return change;
 }
 
 // `name  version  (latest X)` for every kit package the decided table keeps below its latest release.
@@ -413,6 +435,46 @@ export async function decidedSpec(rootDir, name) {
   return (await decidedSpecs(rootDir, [name]))[0];
 }
 
+// A recorded table whose decisions changed after config-project (--redecide): its choices and
+// re-checks run as in ensureVersionCheck, without resolving anything new. Returns the table, or
+// null when none is recorded.
+export async function settleVersionCheck({ rootDir, groups = [], view = npmView }) {
+  const recorded = await readVersionCheck(rootDir);
+  if (!recorded) return null;
+  const state = await settle(recorded, { view, groups });
+  if (JSON.stringify(state) !== JSON.stringify(recorded)) await writeVersionCheck(rootDir, state);
+  return state;
+}
+
+// Brings an installed project in line with a changed decided table: each kit package whose decided
+// version differs from the `installed` table is installed again at `name@<decided>` in every
+// workspace that declares it, as the same kind of dependency; a workspace's scaffold package is a
+// fact and stays. `installed` follows each finished package, so an interrupted run resumes, and is
+// removed once the project matches. `run(argv, cwd)` runs a command. Returns the specs installed.
+export async function reinstallChangedVersions({ rootDir, run }) {
+  let state = await readVersionCheck(rootDir);
+  if (!state?.installed) return [];
+  const pending = undecidedConflicts(state);
+  if (pending.length > 0) throw new Error(`version conflicts are undecided (${pending.map(conflictKey).join(', ')}); decide them first`);
+  const workspaces = await projectWorkspaces(rootDir);
+  const specs = [];
+  for (const name of Object.keys(state.decided).filter((candidate) => state.installed[candidate] !== state.decided[candidate])) {
+    const spec = `${name}@${state.decided[name]}`;
+    for (const { workspace, pkg } of workspaces) {
+      if (name in (state.scaffold?.[workspace] ?? {})) continue;
+      const dev = name in (pkg.devDependencies ?? {});
+      if (!dev && !(name in (pkg.dependencies ?? {}))) continue;
+      await run(['npm', 'install', ...(dev ? ['-D'] : []), spec], path.join(rootDir, workspace));
+    }
+    specs.push(spec);
+    state = { ...state, installed: { ...state.installed, [name]: state.decided[name] } };
+    await writeVersionCheck(rootDir, state);
+  }
+  const { installed: _done, ...rest } = state;
+  await writeVersionCheck(rootDir, rest);
+  return specs;
+}
+
 async function readJsonIfExists(file) {
   try {
     return JSON.parse(await fs.readFile(file, 'utf8'));
@@ -422,22 +484,25 @@ async function readJsonIfExists(file) {
   }
 }
 
-// The root package.json and every workspace's (`<dir>/*` patterns), root first.
-async function projectManifests(rootDir) {
+// The root package.json and every workspace's (`<dir>/*` patterns), root first, each with its
+// workspace path relative to the root ('.' for the root).
+async function projectWorkspaces(rootDir) {
   const root = await readJsonIfExists(path.join(rootDir, 'package.json'));
   if (!root) return [];
-  const manifests = [root];
+  const workspaces = [{ workspace: '.', pkg: root }];
   for (const pattern of root.workspaces ?? []) {
     if (!pattern.endsWith('/*')) continue;
-    const dir = path.join(rootDir, pattern.slice(0, -2));
-    const entries = await fs.readdir(dir, { withFileTypes: true }).catch(() => []);
+    const parent = pattern.slice(0, -2);
+    const entries = await fs.readdir(path.join(rootDir, parent), { withFileTypes: true }).catch(() => []);
     for (const entry of entries.filter((item) => item.isDirectory()).sort((a, b) => a.name.localeCompare(b.name))) {
-      const pkg = await readJsonIfExists(path.join(dir, entry.name, 'package.json'));
-      if (pkg) manifests.push(pkg);
+      const pkg = await readJsonIfExists(path.join(rootDir, parent, entry.name, 'package.json'));
+      if (pkg) workspaces.push({ workspace: `${parent}/${entry.name}`, pkg });
     }
   }
-  return manifests;
+  return workspaces;
 }
+
+const projectManifests = async (rootDir) => (await projectWorkspaces(rootDir)).map(({ pkg }) => pkg);
 
 async function declaredRange(rootDir, name) {
   for (const pkg of await projectManifests(rootDir)) {
@@ -517,7 +582,8 @@ export async function ensureVersionCheck({ rootDir, targets, readFacts, groups =
         return approved && now && JSON.stringify(approved.changes) === JSON.stringify(now.changes);
       }),
     );
-    state = { checkedAt: now(), scaffold: facts, targets: kitTargets, resolved, peers, conflicts, decisions, verified: resolved };
+    const kept = Object.fromEntries(['installed', 'legacyPeerDeps'].filter((key) => recorded?.[key] !== undefined).map((key) => [key, recorded[key]]));
+    state = { checkedAt: now(), scaffold: facts, targets: kitTargets, resolved, peers, conflicts, decisions, verified: resolved, ...kept };
     state = { ...state, decided: decideVersions(state) };
   }
   state = await settle(state, { view, groups });

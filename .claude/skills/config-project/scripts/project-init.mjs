@@ -15,11 +15,11 @@ import {
   decidedSpec,
   DECISION_EXIT_CODE,
   describeConflict,
-  ensureLegacyPeerDeps,
   ensureVersionCheck,
   planPackageTargets,
   planVersionGroups,
   readScaffoldFacts,
+  syncLegacyPeerDeps,
   undecidedConflicts,
   VERSION_CHECK_PATH,
   versionTable,
@@ -1311,9 +1311,13 @@ async function main() {
       return DECISION_EXIT_CODE;
     }
     logger.step(`Versions checked (${VERSION_CHECK_PATH}).`);
-    if (await ensureLegacyPeerDeps(rootDir, versions)) {
+    const npmrcChange = await syncLegacyPeerDeps(rootDir, versions);
+    if (npmrcChange === 'added') {
       console.log('A force-latest decision keeps a peer conflict: legacy-peer-deps=true written to .npmrc.');
       logger.risk('legacy-peer-deps=true written to .npmrc (force-latest decision): npm no longer checks peer dependencies in this project.');
+    } else if (npmrcChange === 'removed') {
+      console.log('No force-latest decision is left: legacy-peer-deps=true removed from .npmrc.');
+      logger.step('legacy-peer-deps=true removed from .npmrc: no force-latest decision is left.');
     }
 
     for (const depName of ROOT_DEV_PACKAGES) {

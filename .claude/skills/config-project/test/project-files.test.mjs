@@ -98,5 +98,5 @@ test('project-init reads the stored namespace, never a guessed one, and logs in 
   assert.match(source, /requireProjectAnswer\(rootDir, 'namespace'\)/);
   assert.doesNotMatch(source, /resolveNamespace|--scope|@namespace/);
   assert.doesNotMatch(source, /atualizado|incrementalmente|porta\)/);
-  assert.match(source, /ensureLegacyPeerDeps\(rootDir, versions\)/);
+  assert.match(source, /syncLegacyPeerDeps\(rootDir, versions\)/);
 });
