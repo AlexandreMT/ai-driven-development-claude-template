@@ -62,7 +62,7 @@ Defaults come from `skills.config.json`:
 12. Update `<frontendAppPath>/next.config.ts|js|mjs` incrementally so that `images.remotePatterns` has `https` and `http` rules with `hostname: "**"`.
 13. Upsert env files (extra keys are kept):
     - `<frontendAppPath>/.env` and `.env.example`:
-      - `<frontendApiUrlEnvVar>=http://localhost:<backendPort>`
+      - `<frontendApiUrlEnvVar>=http://localhost:<backendPort>/api/v1` (the backend serves every route under `/api/v1`)
       - `PORT=<frontendPort>`
     - `<backendAppPath>/.env` and `.env.example`:
       - `<backendPortEnvVar>=<backendPort>`

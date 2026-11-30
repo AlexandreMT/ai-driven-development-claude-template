@@ -2,7 +2,8 @@ import { randomBytes } from 'node:crypto';
 
 export function buildEnvEntries({ auth, frontendPort, backendPort, frontendApiUrlEnvVar, backendPortEnvVar }) {
   const frontend = {
-    [frontendApiUrlEnvVar]: `http://localhost:${backendPort}`,
+    // The backend serves every route under /api/v1 (applyApiPrefix in config-shared-backend).
+    [frontendApiUrlEnvVar]: `http://localhost:${backendPort}/api/v1`,
     PORT: String(frontendPort),
   };
   // DATABASE_URL is written by config-prisma, which picks a free host port for Postgres.

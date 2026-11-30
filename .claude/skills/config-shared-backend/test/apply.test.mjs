@@ -6,19 +6,31 @@ import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import apply from '../scripts/apply.js';
 
-const { ensureDependencies, isTemplateE2eSpec, planSharedBackendAssets, requiredBackendDependencies, withSwaggerSetup, writeE2eSpec } = apply;
+const { ensureDependencies, isTemplateE2eSpec, planSharedBackendAssets, requiredBackendDependencies, withApiPrefix, withSwaggerSetup, writeE2eSpec } = apply;
 const skillDir = join(dirname(fileURLToPath(import.meta.url)), '..');
 const scriptPath = join(skillDir, 'scripts', 'apply.js');
 const readAsset = (name) => readFile(join(skillDir, 'assets', 'apps', 'backend', 'src', 'shared', name), 'utf8');
 
-test('none copies only the error layer and a plain module', () => {
+test('none copies only the error layer, the /api/v1 prefix and a plain module', () => {
   const to = planSharedBackendAssets('none').map((a) => a.to).sort();
   assert.deepEqual(to, [
     'errors/api-error.response.ts',
     'errors/api-exception.filter.ts',
     'errors/index.ts',
+    'http/api-prefix.config.ts',
+    'http/index.ts',
     'shared.module.ts',
   ]);
+});
+
+test('both variants copy the /api/v1 prefix: global prefix api, URI versioning, default version 1', async () => {
+  for (const auth of ['jwt', 'none']) assert.ok(planSharedBackendAssets(auth).some((a) => a.to === 'http/api-prefix.config.ts'), auth);
+  const source = await readAsset('http/api-prefix.config.ts');
+  assert.match(source, /export const API_PREFIX = 'api';/);
+  assert.match(source, /export const API_DEFAULT_VERSION = '1';/);
+  assert.match(source, /app\.setGlobalPrefix\(API_PREFIX\)/);
+  assert.match(source, /app\.enableVersioning\(\{ type: VersioningType\.URI, defaultVersion: API_DEFAULT_VERSION \}\)/);
+  assert.match(await readAsset('http/index.ts'), /export \* from '\.\/api-prefix\.config'/);
 });
 
 test('jwt copies auth, decorators, types and the jwt module', () => {
@@ -140,7 +152,7 @@ const NEST_SAMPLE_E2E = `it('/ (GET)', () => {
 });
 `;
 
-test('with jwt, the template e2e sample is replaced by a spec that sends a JWT', async () => {
+test('with none, the template e2e sample is replaced by a spec on /api/v1, and a changed one is kept', async () => {
   const rootDir = await mkdtemp(join(os.tmpdir(), 'shared-backend-e2e-'));
   try {
     const spec = join(rootDir, 'apps/backend/src/__tests__/e2e/app.e2e-spec.ts');
@@ -149,11 +161,34 @@ test('with jwt, the template e2e sample is replaced by a spec that sends a JWT',
     const ctx = { rootDir, backendAppPath: 'apps/backend', force: false };
 
     writeE2eSpec(ctx, 'none');
-    assert.equal(await readFile(spec, 'utf8'), NEST_SAMPLE_E2E);
+    const written = await readFile(spec, 'utf8');
+    assert.match(written, /applyApiPrefix\(app\);\n\s*await app\.init\(\);/);
+    assert.match(written, /\.get\('\/api\/v1'\)\s*\.expect\(200\)/);
+    assert.doesNotMatch(written, /JwtService|Authorization/);
+    assert.ok(!isTemplateE2eSpec(written), 'the kit spec is not mistaken for the template');
+
+    const changed = `${written}\n// project test\n`;
+    await writeFile(spec, changed);
+    writeE2eSpec(ctx, 'none');
+    assert.equal(await readFile(spec, 'utf8'), changed, 'a spec the project changed is kept');
+  } finally {
+    await rm(rootDir, { recursive: true, force: true });
+  }
+});
+
+test('with jwt, the template e2e sample is replaced by a spec that sends a JWT', async () => {
+  const rootDir = await mkdtemp(join(os.tmpdir(), 'shared-backend-e2e-'));
+  try {
+    const spec = join(rootDir, 'apps/backend/src/__tests__/e2e/app.e2e-spec.ts');
+    await mkdir(dirname(spec), { recursive: true });
+    await writeFile(spec, NEST_SAMPLE_E2E);
+    const ctx = { rootDir, backendAppPath: 'apps/backend', force: false };
 
     writeE2eSpec(ctx, 'jwt');
     const written = await readFile(spec, 'utf8');
-    assert.match(written, /\.expect\(401\)/);
+    assert.match(written, /applyApiPrefix\(app\);\n\s*await app\.init\(\);/);
+    assert.match(written, /\.get\('\/api\/v1'\)\.expect\(401\)/);
+    assert.doesNotMatch(written, /\.get\('\/'\)/);
     assert.match(written, /app\.get\(JwtService\)\.sign\(/);
     assert.match(written, /Authorization', `Bearer \$\{token\}`/);
     assert.ok(!isTemplateE2eSpec(written));
@@ -169,12 +204,14 @@ test('with jwt, the template e2e sample is replaced by a spec that sends a JWT',
   }
 });
 
-test('the jwt e2e spec imports only files the jwt variant copies', async () => {
-  const spec = await readFile(join(skillDir, 'assets', 'apps', 'backend', 'src', '__tests__', 'e2e', 'app.e2e-spec.jwt.ts'), 'utf8');
-  const local = [...spec.matchAll(/from '\.\.\/\.\.\/shared\/([^']+)'/g)].map((m) => `${m[1]}.ts`);
-  const copied = planSharedBackendAssets('jwt').map((entry) => entry.to);
-  assert.ok(local.length > 0);
-  for (const file of local) assert.ok(copied.includes(file), `${file} is copied with jwt`);
+test('each e2e spec imports only files its variant copies', async () => {
+  for (const auth of ['jwt', 'none']) {
+    const spec = await readFile(join(skillDir, 'assets', 'apps', 'backend', 'src', '__tests__', 'e2e', `app.e2e-spec.${auth}.ts`), 'utf8');
+    const local = [...spec.matchAll(/from '\.\.\/\.\.\/shared\/([^']+)'/g)].map((m) => `${m[1]}.ts`);
+    const copied = planSharedBackendAssets(auth).map((entry) => entry.to);
+    assert.ok(local.includes('http/api-prefix.config.ts'), auth);
+    for (const file of local) assert.ok(copied.includes(file), `${file} is copied with ${auth}`);
+  }
   assert.ok(isTemplateE2eSpec(NEST_SAMPLE_E2E));
 });
 
@@ -196,6 +233,22 @@ test('main.ts serves Swagger at /docs before listen, with the bearer scheme only
   assert.ok(jwt.indexOf("SwaggerModule.setup('docs', app") < jwt.indexOf('await app.listen('));
   assert.equal(withSwaggerSetup(jwt, { auth: 'jwt', title: 'Acme' }), jwt, 'a re-run changes nothing');
   assert.doesNotMatch(withSwaggerSetup(NEST_MAIN, { auth: 'none', title: 'Acme' }), /addBearerAuth/);
+});
+
+test('main.ts applies the /api/v1 prefix before listen, once', () => {
+  const next = withApiPrefix(NEST_MAIN);
+  assert.match(next, /^import \{ applyApiPrefix \} from '\.\/shared\/http\/api-prefix\.config';$/m);
+  assert.match(next, /\n  applyApiPrefix\(app\);\n  await app\.listen\(/);
+  assert.equal(withApiPrefix(next), next, 'a re-run changes nothing');
+});
+
+test('the prefix comes before the Swagger document, so /docs lists the /api/v1 paths', () => {
+  const fresh = withSwaggerSetup(withApiPrefix(NEST_MAIN), { auth: 'none', title: 'Acme' });
+  assert.ok(fresh.indexOf('applyApiPrefix(app);') < fresh.indexOf('const swaggerConfig'));
+  // A main.ts that already serves Swagger (a project made before the prefix) gets it above the document.
+  const existing = withApiPrefix(withSwaggerSetup(NEST_MAIN, { auth: 'none', title: 'Acme' }));
+  assert.ok(existing.indexOf('applyApiPrefix(app);') < existing.indexOf('const swaggerConfig'));
+  assert.equal((existing.match(/applyApiPrefix\(app\);/g) ?? []).length, 1);
 });
 
 test('the error body is a Swagger class the controllers can name as type', async () => {

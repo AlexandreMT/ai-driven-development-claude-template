@@ -8,7 +8,7 @@ test('jwt adds a random secret to .env and an empty value to .env.example', () =
   const e = buildEnvEntries({ ...base, auth: 'jwt' });
   assert.match(e.backend.JWT_SECRET, /^"[0-9a-f]{64}"$/);
   assert.equal(e.backendExample.JWT_SECRET, '""');
-  assert.equal(e.frontend.NEXT_PUBLIC_API_URL, 'http://localhost:4000');
+  assert.equal(e.frontend.NEXT_PUBLIC_API_URL, 'http://localhost:4000/api/v1');
 });
 
 test('none writes no JWT_SECRET at all', () => {

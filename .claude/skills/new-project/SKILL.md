@@ -95,7 +95,7 @@ On exit 0, report what was created (read `.log/skills.log`), the lines printed r
 - The versions kept below their latest release (the table), if any.
 - The Postgres host port (`Postgres host port: <port>`). The bootstrap picks 5432, or the next free port when 5432 is taken, and writes it to `apps/backend/docker-compose.yml` and `DATABASE_URL`.
 - When the output has `WARNING .mcp.json exists`, warn the user: the file can hold tokens, `.gitignore` keeps it out of git, and it must never be force-added.
-- `npm run dev` needs Docker running (Postgres). The API's Swagger page is at `http://localhost:<backend port>/docs`.
+- `npm run dev` needs Docker running (Postgres). Every API route answers under `http://localhost:<backend port>/api/v1/...`; the Swagger page is at `http://localhost:<backend port>/docs`.
 - Edit `NAVIGATION_SECTIONS` to shape the dashboard menu.
 - Use `/config-new-module` to add the first module.
 

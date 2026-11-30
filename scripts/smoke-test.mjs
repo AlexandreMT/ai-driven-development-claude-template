@@ -37,7 +37,8 @@ const DEV_TIMEOUT_MS = 180_000;
 const DEV_CHECKS = [
   { url: 'http://localhost:3000/', ok: (status) => status === 200, expected: 'HTTP 200' },
   { url: 'http://localhost:3000/dashboard', ok: (status) => status === 200, expected: 'HTTP 200' },
-  { url: 'http://localhost:4000/', ok: (status) => status < 500, expected: 'status < 500' },
+  // The module created above answers under /api/v1: 200 with auth none, 401 with jwt, never 404.
+  { url: 'http://localhost:4000/api/v1/projects', ok: (status) => status === 200 || status === 401, expected: 'HTTP 200 or 401 (route under /api/v1)' },
   { url: 'http://localhost:4000/docs', ok: (status) => status === 200, expected: 'HTTP 200 (Swagger UI)' },
 ];
 

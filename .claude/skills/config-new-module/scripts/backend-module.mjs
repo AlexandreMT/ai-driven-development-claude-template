@@ -1,6 +1,7 @@
 // The backend side of a new module, as files relative to <backendAppPath>/src/modules/<module>:
 // controller/ (controller, Swagger response classes and their tests), provider/ (the Prisma
-// adapter), the Nest module and the barrel. The controller documents every status it can answer
+// adapter), the Nest module and the barrel. Routes answer under /api/v1 (shared/http/api-prefix.config.ts),
+// so the e2e spec applies the same prefix. The controller documents every status it can answer
 // (.claude/rules/backend/controller-swagger-docs.md); tests sit in __tests__/unit and
 // __tests__/e2e next to the controller (.claude/rules/test-location.md).
 
@@ -72,6 +73,7 @@ function controllerE2eSpec({ moduleName, className, auth }) {
     "import request from 'supertest';",
     "import { App } from 'supertest/types';",
     `import { AppModule } from '${E2E_TO_SRC}/app.module';`,
+    `import { applyApiPrefix } from '${E2E_TO_SRC}/shared/http/api-prefix.config';`,
     ...(jwt ? [`import { JwtPayload } from '${E2E_TO_SRC}/shared/types/jwt-payload.type';`] : []),
   ];
   const tokenSetup = jwt
@@ -80,32 +82,33 @@ function controllerE2eSpec({ moduleName, className, auth }) {
     token = app.get(JwtService).sign(payload);`
     : '';
   const cases = jwt
-    ? `  it('GET /${moduleName} refuses a request without a token', () => {
-    return request(app.getHttpServer()).get('/${moduleName}').expect(401);
+    ? `  it('GET /api/v1/${moduleName} refuses a request without a token', () => {
+    return request(app.getHttpServer()).get('/api/v1/${moduleName}').expect(401);
   });
 
-  it('GET /${moduleName} answers the example payload with a token', () => {
+  it('GET /api/v1/${moduleName} answers the example payload with a token', () => {
     return request(app.getHttpServer())
-      .get('/${moduleName}')
+      .get('/api/v1/${moduleName}')
       .set('Authorization', \`Bearer \${token}\`)
       .expect(200)
       .expect({ module: '${moduleName}', message: '${moduleName} endpoint is working' });
   });`
-    : `  it('GET /${moduleName} answers the example payload', () => {
+    : `  it('GET /api/v1/${moduleName} answers the example payload', () => {
     return request(app.getHttpServer())
-      .get('/${moduleName}')
+      .get('/api/v1/${moduleName}')
       .expect(200)
       .expect({ module: '${moduleName}', message: '${moduleName} endpoint is working' });
   });`;
   return `${imports.join('\n')}
 
-// Needs what the app needs to start: Postgres running${jwt ? ' and JWT_SECRET in .env' : ''}.
+// Routes answer under /api/v1, as in main.ts. Needs what the app needs to start: Postgres running${jwt ? ' and JWT_SECRET in .env' : ''}.
 describe('${className}Controller (e2e)', () => {
   let app: INestApplication<App>;
 ${jwt ? '  let token: string;\n' : ''}
   beforeEach(async () => {
     const moduleRef = await Test.createTestingModule({ imports: [AppModule] }).compile();
     app = moduleRef.createNestApplication();
+    applyApiPrefix(app);
     await app.init();${tokenSetup}
   });
 

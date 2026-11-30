@@ -21,6 +21,11 @@ TurboRepo monorepo: Next.js (App Router, `src/`) with Tailwind CSS and next-intl
 - `npm test`
 - `npm --workspace apps/backend run prisma:generate`
 
+## API
+
+- Every backend route answers under `/api/v1` (`applyApiPrefix` in `apps/backend/src/shared/http`): `@Controller('tasks')` is served at `/api/v1/tasks`. Never write `api/v1` in a controller path; a breaking change gets `@Version('2')`.
+- Swagger UI at `/docs`; `NEXT_PUBLIC_API_URL` in `apps/frontend/.env` already ends in `/api/v1`.
+
 ## Project settings
 
 - UI languages: __LOCALES__ (default: __DEFAULT_LOCALE__); all UI text lives in `apps/frontend/messages/<locale>.json`

@@ -64,8 +64,8 @@ Generate a new module deterministically in three areas of the monorepo:
 
 ## Backend Rules
 
-- The controller exposes an example `GET /<module-name>` endpoint documented for Swagger: `@ApiTags`, `@ApiOperation({ summary })`, `@ApiOkResponse({ type: <ModuleName>ExampleResponse })`, `@ApiInternalServerErrorResponse({ type: ApiErrorResponse })`, and with `auth: jwt` `@ApiBearerAuth()` and `@ApiUnauthorizedResponse`.
-- The controller's unit spec calls it directly; the e2e spec boots `AppModule` and calls the route (with `jwt`: 401 without a token, 200 with one signed by the app's `JwtService`).
+- The controller exposes an example `GET /<module-name>` endpoint (served at `/api/v1/<module-name>`, like every route) documented for Swagger: `@ApiTags`, `@ApiOperation({ summary })`, `@ApiOkResponse({ type: <ModuleName>ExampleResponse })`, `@ApiInternalServerErrorResponse({ type: ApiErrorResponse })`, and with `auth: jwt` `@ApiBearerAuth()` and `@ApiUnauthorizedResponse`.
+- The controller's unit spec calls it directly; the e2e spec boots `AppModule`, applies the `/api/v1` prefix (`applyApiPrefix`) and calls `/api/v1/<module-name>` (with `jwt`: 401 without a token, 200 with one signed by the app's `JwtService`).
 - `<module-name>.prisma.ts` wraps access to `PrismaService`.
 - The module declares the controller in `@Module`, imports `DbModule`, and registers/exports the module Prisma provider.
 - `<module-name>.model.prisma` exists as a placeholder for the module's models.

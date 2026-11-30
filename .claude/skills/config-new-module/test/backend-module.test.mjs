@@ -39,6 +39,16 @@ test('the module imports its controller and adapter from their folders; e2e reac
   assert.doesNotMatch(renderBackendModuleFiles({ moduleName: 'billing', auth: 'none' })['controller/__tests__/e2e/billing.controller.e2e-spec.ts'], /JwtService|401/);
 });
 
+test('the e2e spec applies the /api/v1 prefix before init and calls the prefixed route', () => {
+  for (const auth of ['jwt', 'none']) {
+    const e2e = renderBackendModuleFiles({ moduleName: 'billing', auth })['controller/__tests__/e2e/billing.controller.e2e-spec.ts'];
+    assert.match(e2e, /import \{ applyApiPrefix \} from '\.\.\/\.\.\/\.\.\/\.\.\/\.\.\/shared\/http\/api-prefix\.config';/, auth);
+    assert.match(e2e, /applyApiPrefix\(app\);\n\s*await app\.init\(\);/, auth);
+    assert.match(e2e, /\.get\('\/api\/v1\/billing'\)/, auth);
+    assert.doesNotMatch(e2e, /\.get\('\/billing'\)/, auth);
+  }
+});
+
 test('an unknown auth answer fails instead of guessing', () => {
   assert.throws(() => renderBackendModuleFiles({ moduleName: 'billing', auth: 'oauth' }), /auth must be/);
 });

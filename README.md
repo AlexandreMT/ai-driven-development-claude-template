@@ -31,7 +31,7 @@ The kit pins no versions: every framework, library and image is the latest stabl
 2. Open Claude Code in that folder and run `/new-project`.
 3. Answer the questions (project name, UI languages, auth, theme). The answers are stored in `.claude/skills/.env/skills.config.json`, then the setup steps run one by one. An interrupted run resumes where it stopped when you run `/new-project` again.
 
-When it finishes, the project builds, its tests pass, and `npm run dev` starts Postgres, the frontend (http://localhost:3000) and the backend (http://localhost:4000). The kit-only files (`scripts/`, this README) are replaced or removed in the new project.
+When it finishes, the project builds, its tests pass, and `npm run dev` starts Postgres, the frontend (http://localhost:3000) and the backend (http://localhost:4000, routes under `/api/v1`, Swagger at `/docs`). The kit-only files (`scripts/`, this README) are replaced or removed in the new project.
 
 ## Working on the kit
 

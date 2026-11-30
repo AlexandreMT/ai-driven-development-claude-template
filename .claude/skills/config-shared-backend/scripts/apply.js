@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * apply.js — deterministically rebuilds the shared backend NestJS layer
- * (error filter, and JWT auth when the project answered auth: jwt).
+ * (error filter, the /api/v1 route prefix, Swagger, and JWT auth when the project answered auth: jwt).
  *
  * Usage: node .claude/skills/config-shared-backend/scripts/apply.js [--force]
  *
@@ -18,7 +18,14 @@ const { execFileSync, execSync } = require('child_process')
 const LOG = '[config-shared-backend]'
 const ASSETS_SHARED_DIR = path.resolve(__dirname, '..', 'assets', 'apps', 'backend', 'src', 'shared')
 
-const ERROR_ASSETS = ['errors/api-exception.filter.ts', 'errors/api-error.response.ts', 'errors/index.ts']
+// Copied with every auth answer.
+const COMMON_ASSETS = [
+  'errors/api-exception.filter.ts',
+  'errors/api-error.response.ts',
+  'errors/index.ts',
+  'http/api-prefix.config.ts',
+  'http/index.ts',
+]
 const JWT_ASSETS = [
   'auth/jwt.strategy.ts',
   'auth/jwt.guard.ts',
@@ -28,7 +35,7 @@ const JWT_ASSETS = [
   'decorators/public.decorator.ts',
   'decorators/current-user.decorator.ts',
   'decorators/index.ts',
-  ...ERROR_ASSETS,
+  ...COMMON_ASSETS,
   'types/jwt-payload.type.ts',
   'types/authenticated-request.type.ts',
   'types/index.ts',
@@ -48,7 +55,7 @@ function assertAuth(auth) {
 function planSharedBackendAssets(auth) {
   assertAuth(auth)
   if (auth === 'none') {
-    return [...ERROR_ASSETS, { from: 'shared.module.none.ts', to: 'shared.module.ts' }].map(toEntry)
+    return [...COMMON_ASSETS, { from: 'shared.module.none.ts', to: 'shared.module.ts' }].map(toEntry)
   }
   return [...JWT_ASSETS, { from: 'shared.module.jwt.ts', to: 'shared.module.ts' }].map(toEntry)
 }
@@ -171,24 +178,25 @@ function patchAppModule(ctx) {
 
 // ─── e2e spec ─────────────────────────────────────────────────────────────────
 
-const E2E_SPEC_ASSET = path.resolve(__dirname, '..', 'assets', 'apps', 'backend', 'src', '__tests__', 'e2e', 'app.e2e-spec.jwt.ts')
+const E2E_SPEC_ASSET_DIR = path.resolve(__dirname, '..', 'assets', 'apps', 'backend', 'src', '__tests__', 'e2e')
 const E2E_SPEC_PATH = ['src', '__tests__', 'e2e', 'app.e2e-spec.ts']
 
-/** True for the NestJS template's sample e2e spec: it expects GET / to answer 200 with no token. */
+/** True for the NestJS template's sample e2e spec: it expects GET / (no prefix) to answer 200 with no token. */
 function isTemplateE2eSpec(content) {
-  return content.includes("expect('Hello World!')") && !content.includes('Authorization')
+  return content.includes("expect('Hello World!')") && !content.includes('Authorization') && !content.includes('applyApiPrefix')
 }
 
 /**
- * With jwt, the global guard refuses GET / without a token, so the template's sample e2e spec
- * fails. It is replaced by one that checks 401 without or with a bad token and 200 with a token
- * signed by the app's JwtService. A spec the project changed is kept (unless --force).
+ * The template's sample e2e spec calls GET / on an app without the /api/v1 prefix, so it does not
+ * test the routes main.ts serves. It is replaced by one that applies the prefix and calls
+ * GET /api/v1: with none it expects 200; with jwt it checks 401 without or with a bad token and
+ * 200 with a token signed by the app's JwtService. A spec the project changed is kept (unless --force).
  */
 function writeE2eSpec(ctx, auth) {
-  if (auth !== 'jwt') return
+  assertAuth(auth)
   const dest = path.join(ctx.rootDir, ctx.backendAppPath, ...E2E_SPEC_PATH)
   const label = path.posix.join(ctx.backendAppPath, ...E2E_SPEC_PATH)
-  const content = fs.readFileSync(E2E_SPEC_ASSET, 'utf8')
+  const content = fs.readFileSync(path.join(E2E_SPEC_ASSET_DIR, `app.e2e-spec.${auth}.ts`), 'utf8')
   const current = fs.existsSync(dest) ? fs.readFileSync(dest, 'utf8') : null
   if (current === content) {
     log(`No changes: ${label}`)
@@ -200,7 +208,7 @@ function writeE2eSpec(ctx, auth) {
   }
   fs.mkdirSync(path.dirname(dest), { recursive: true })
   fs.writeFileSync(dest, content, 'utf8')
-  log(`Copied: ${label} (e2e spec that sends a JWT)`)
+  log(`Copied: ${label} (e2e spec on /api/v1${auth === 'jwt' ? ' that sends a JWT' : ''})`)
 }
 
 function patchMainTs(ctx) {
@@ -232,6 +240,44 @@ function patchMainTs(ctx) {
   } else {
     log(`No changes: ${label} already has ApiExceptionFilter`)
   }
+}
+
+// ─── /api/v1 prefix (idempotent) ──────────────────────────────────────────────
+
+const API_PREFIX_IMPORT = `import { applyApiPrefix } from './shared/http/api-prefix.config';`
+
+/**
+ * Calls applyApiPrefix(app) in main.ts, so every route answers under /api/v1. It goes before the
+ * Swagger setup when main.ts already has one (the document reads the prefix when it is built),
+ * otherwise right before `await app.listen(`.
+ */
+function withApiPrefix(content) {
+  if (content.includes('applyApiPrefix(app)')) return content
+  let next = content.includes(API_PREFIX_IMPORT) ? content : content.replace(/^(import .+;\n)(?!import)/m, (match) => `${match}${API_PREFIX_IMPORT}\n`)
+  const anchor = /([ \t]*)(const swaggerConfig\b|SwaggerModule\.setup\(|await app\.listen\()/
+  next = next.replace(anchor, (_, indent, rest) => `${indent}applyApiPrefix(app);\n${indent}${rest}`)
+  return next
+}
+
+function patchApiPrefix(ctx) {
+  const filePath = path.join(ctx.rootDir, ctx.backendAppPath, 'src', 'main.ts')
+  const label = `${ctx.backendAppPath}/src/main.ts`
+  if (!fs.existsSync(filePath)) {
+    log(`WARNING: ${label} not found, skipping the /api/v1 prefix.`)
+    return
+  }
+  const content = fs.readFileSync(filePath, 'utf8')
+  const next = withApiPrefix(content)
+  if (next === content) {
+    log(`No changes: ${label} already applies the /api/v1 prefix`)
+    return
+  }
+  if (!next.includes('applyApiPrefix(app);')) {
+    log(`WARNING: ${label} has no \`await app.listen(\`; call applyApiPrefix(app) by hand.`)
+    return
+  }
+  fs.writeFileSync(filePath, next, 'utf8')
+  log(`Patched: ${label} (routes under /api/v1)`)
 }
 
 // ─── Swagger (idempotent) ─────────────────────────────────────────────────────
@@ -313,6 +359,7 @@ async function main() {
   }
   patchAppModule(ctx)
   patchMainTs(ctx)
+  patchApiPrefix(ctx)
   patchSwagger(ctx, auth)
   writeE2eSpec(ctx, auth)
 
@@ -325,6 +372,7 @@ module.exports = {
   planSharedBackendAssets,
   requiredBackendDependencies,
   requiredBackendDevDependencies,
+  withApiPrefix,
   withSwaggerSetup,
   writeE2eSpec,
 }
