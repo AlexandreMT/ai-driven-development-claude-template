@@ -748,6 +748,13 @@ async function ensureBackendApp({ rootDir, backendPath, backendName, backendPare
     targetDir: backendDir,
     scaffold: (tempParent, leaf) => runCommand('npx', ['--yes', '@nestjs/cli@latest', ...nestNewArgs(leaf)], tempParent),
   });
+  // The template's AGENTS.md says the app's production telemetry goes to NestJS Observe and
+  // tells agents to link it, which is not true without --observe. The root CLAUDE.md and
+  // .claude/rules carry the project's agent guidance.
+  await activeRunOps.removePath(path.join(backendDir, 'AGENTS.md'), {
+    note: 'NestJS template AGENTS.md (NestJS Observe instructions)',
+    markRisk: false,
+  });
 
   return true;
 }

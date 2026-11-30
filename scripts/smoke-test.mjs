@@ -204,6 +204,13 @@ async function checkResolvedVersions(projectDir) {
   log(`resolved: ${image}, typescript ${kernel.devDependencies.typescript}, jest ${kernel.devDependencies.jest}, ts-jest ${kernel.devDependencies['ts-jest']}`);
 }
 
+// The NestJS template writes an AGENTS.md that sends agents to NestJS Observe; config-project drops it.
+async function checkNoBackendAgentsFile(projectDir) {
+  if (existsSync(path.join(projectDir, 'apps/backend/AGENTS.md'))) {
+    throw new CheckFailed('backend-agents', 'apps/backend/AGENTS.md (NestJS Observe instructions) was kept');
+  }
+}
+
 async function checkAuthNone(projectDir) {
   const text = await fs.readFile(path.join(projectDir, 'apps/backend/package.json'), 'utf8');
   if (/passport/.test(text)) throw new CheckFailed('auth-none', 'apps/backend/package.json lists passport');
@@ -355,6 +362,7 @@ export async function smokeTest(options) {
     await checkNoPlaceholders(projectDir);
     await checkNoPreviousProjectName(projectDir);
     await checkResolvedVersions(projectDir);
+    await checkNoBackendAgentsFile(projectDir);
     if (options.auth === 'none') await checkAuthNone(projectDir);
     const databasePort = await databaseHostPort(projectDir);
     await checkLegacyPeerDeps(projectDir, options['version-policy'] ?? 'compatible');
