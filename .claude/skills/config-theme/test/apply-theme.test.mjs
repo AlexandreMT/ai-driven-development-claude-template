@@ -148,7 +148,7 @@ test('the globals template carries empty theme markers right after the tailwind 
   assert.doesNotMatch(css, /--background: /);
 });
 
-test('CLI with --source writes docs/style-source.md listing defaulted tokens', async () => {
+test('CLI with --source writes .docs/design-system/style-source.md listing defaulted tokens', async () => {
   const rootDir = await fs.mkdtemp(path.join(os.tmpdir(), 'config-theme-'));
   const appDir = path.join(rootDir, 'apps', 'frontend', 'src', 'app');
   await fs.mkdir(appDir, { recursive: true });
@@ -161,7 +161,7 @@ test('CLI with --source writes docs/style-source.md listing defaulted tokens', a
     cwd: rootDir,
   });
 
-  const styleSource = await read(path.join(rootDir, 'docs', 'style-source.md'));
+  const styleSource = await read(path.join(rootDir, '.docs', 'design-system', 'style-source.md'));
   assert.match(styleSource, /Figma file Brand v2/);
   assert.match(styleSource, /colors\.background/);
   assert.doesNotMatch(styleSource, /`colors\.primary`/);
@@ -183,7 +183,7 @@ test('CLI without --source writes no style-source file', async () => {
 
   await runCli('node', [cliPath, '--theme', defaultThemePath], { cwd: rootDir });
 
-  await assert.rejects(fs.access(path.join(rootDir, 'docs', 'style-source.md')));
+  await assert.rejects(fs.access(path.join(rootDir, '.docs', 'design-system', 'style-source.md')));
   assert.match(await read(path.join(appDir, 'theme.ts')), /'dark ' \+ fontClassName/);
 });
 
@@ -208,7 +208,7 @@ test('CLI reads the source text from --source-file', async () => {
   const sourceFile = path.join(rootDir, 'source.txt');
   await fs.writeFile(sourceFile, 'The "Brand" folder; $(whoami)\n');
   await runCli('node', [cliPath, '--theme', defaultThemePath, '--source-file', sourceFile], { cwd: rootDir });
-  assert.match(await read(path.join(rootDir, 'docs', 'style-source.md')), /- Source: The "Brand" folder; \$\(whoami\)\n/);
+  assert.match(await read(path.join(rootDir, '.docs', 'design-system', 'style-source.md')), /- Source: The "Brand" folder; \$\(whoami\)\n/);
   await assert.rejects(
     runCli('node', [cliPath, '--theme', defaultThemePath, '--source-file', sourceFile, '--source', 'x'], { cwd: rootDir }),
     (error) => /--source or --source-file, not both/.test(error.stderr),

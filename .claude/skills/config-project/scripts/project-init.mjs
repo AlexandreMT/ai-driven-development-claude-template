@@ -26,6 +26,7 @@ import {
 } from '../../utils/version-check.mjs';
 import { BACKEND_PACKAGES, ROOT_DEV_PACKAGES } from './project-dependencies.mjs';
 import { PROJECT_GITIGNORE_LINES, withGitignoreLines } from './project-gitignore.mjs';
+import { PROJECT_PRETTIERIGNORE_LINES } from './project-prettierignore.mjs';
 import { scaffoldIntoPlace } from './scaffold-into-place.mjs';
 import { patchTurboTasks } from './turbo-tasks.mjs';
 
@@ -917,6 +918,15 @@ async function ensureProjectGitignore(rootDir) {
   return true;
 }
 
+async function ensureProjectPrettierignore(rootDir) {
+  const prettierignorePath = path.join(rootDir, '.prettierignore');
+  const previous = (await pathExists(prettierignorePath)) ? await fs.readFile(prettierignorePath, 'utf8') : '';
+  const next = withGitignoreLines(previous, PROJECT_PRETTIERIGNORE_LINES);
+  if (next === previous) return false;
+  await activeRunOps.writeTextFile(prettierignorePath, next, { ensureNewline: false, note: '.prettierignore' });
+  return true;
+}
+
 async function patchBackendMain({ rootDir, backendPath, backendPort, backendPortEnvVar }) {
   const mainPath = path.join(rootDir, backendPath, 'src', 'main.ts');
   if (!(await pathExists(mainPath))) {
@@ -1364,6 +1374,11 @@ async function main() {
     } else {
       console.log('.prettierrc already configured at repository root.');
       logger.step('.prettierrc was already configured at the repository root.');
+    }
+
+    if (await ensureProjectPrettierignore(rootDir)) {
+      console.log(`.prettierignore now skips: ${PROJECT_PRETTIERIGNORE_LINES.join(', ')}`);
+      logger.step(`.prettierignore keeps the copied style sources unformatted: ${PROJECT_PRETTIERIGNORE_LINES.join(', ')}.`);
     }
 
     const backendPackagePatchResult = await patchBackendPackageJson({

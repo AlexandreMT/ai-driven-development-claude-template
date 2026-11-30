@@ -6,6 +6,7 @@ import path from 'node:path';
 import { afterEach, beforeEach, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { PROJECT_GITIGNORE_LINES, withGitignoreLines } from '../scripts/project-gitignore.mjs';
+import { PROJECT_PRETTIERIGNORE_LINES } from '../scripts/project-prettierignore.mjs';
 import { scaffoldIntoPlace } from '../scripts/scaffold-into-place.mjs';
 import { patchTurboTasks } from '../scripts/turbo-tasks.mjs';
 
@@ -91,6 +92,13 @@ test('the project .gitignore keeps local secrets out of git', () => {
   assert.equal(next.match(/^\.mcp\.json$/gm).length, 1);
   assert.match(next, /^\.claude\/settings\.local\.json$/m);
   assert.equal(withGitignoreLines(next, PROJECT_GITIGNORE_LINES), next);
+});
+
+test('the project .prettierignore skips the copied style sources and keeps existing lines', () => {
+  assert.deepEqual(PROJECT_PRETTIERIGNORE_LINES, ['.docs/design-system/*/']);
+  const next = withGitignoreLines('dist/\n', PROJECT_PRETTIERIGNORE_LINES);
+  assert.equal(next, 'dist/\n.docs/design-system/*/\n');
+  assert.equal(withGitignoreLines(next, PROJECT_PRETTIERIGNORE_LINES), next);
 });
 
 test('project-init reads the stored namespace, never a guessed one, and logs in English', async () => {

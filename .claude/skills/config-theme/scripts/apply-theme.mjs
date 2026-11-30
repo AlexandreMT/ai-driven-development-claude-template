@@ -242,8 +242,8 @@ export async function applyTheme({ rootDir, themePath, source }) {
 
   if (source !== undefined) {
     const date = new Date().toISOString().slice(0, 10);
-    await fs.mkdir(path.join(rootDir, 'docs'), { recursive: true });
-    await fs.writeFile(path.join(rootDir, 'docs', 'style-source.md'), renderStyleSource({ source, date, defaulted }));
+    await fs.mkdir(path.join(rootDir, '.docs', 'design-system'), { recursive: true });
+    await fs.writeFile(path.join(rootDir, '.docs', 'design-system', 'style-source.md'), renderStyleSource({ source, date, defaulted }));
   }
 
   return { theme, defaulted, appDir };
@@ -268,7 +268,7 @@ async function main() {
       ? `[config-theme] kept the kit default for: ${defaulted.join(', ')}`
       : '[config-theme] every token came from the theme file',
   );
-  if (source !== undefined) console.log('[config-theme] source recorded in docs/style-source.md');
+  if (source !== undefined) console.log('[config-theme] source recorded in .docs/design-system/style-source.md');
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

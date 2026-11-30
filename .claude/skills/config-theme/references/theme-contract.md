@@ -27,7 +27,7 @@ Shared components use only these tokens (Tailwind classes such as `bg-card`, `te
 - `radius`: base corner radius (CSS length). `rounded-lg` is the radius, `rounded-md`/`rounded-sm` are 2px/4px smaller, `rounded-xl` 4px larger.
 - `colors.<token>`: any CSS color (`hsl(...)`, `oklch(...)`, `#rrggbb`). A token name outside the list below fails (`unknown token colors.<name>`), so a typo never goes unnoticed.
 
-Any key left out keeps the kit default and is listed by the script (and in `docs/style-source.md` with `--source`). Values cannot contain `;`, `{`, `}` or comment markers.
+Any key left out keeps the kit default and is listed by the script (and in `.docs/design-system/style-source.md` with `--source`). Values cannot contain `;`, `{`, `}` or comment markers.
 
 ## Color tokens
 

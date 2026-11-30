@@ -53,7 +53,7 @@ Defaults come from `skills.config.json`:
    - `private = true`
    - `workspaces` containing `apps/*`, `modules/*` and `packages/*`
    - `devDependencies` containing `turbo`, `ts-node` and `prettier`
-10. Ensure a root `.prettierrc` with the workspace's default formatting config.
+10. Ensure a root `.prettierrc` with the workspace's default formatting config, and a root `.prettierignore` containing `.docs/design-system/*/` (the style sources `config-theme` copies as-is; existing lines stay).
 11. Update `turbo.json`:
     - `tasks.test.cache = false`
     - `tasks.build.outputs` containing `dist/**`

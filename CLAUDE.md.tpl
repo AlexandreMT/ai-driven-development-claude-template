@@ -12,6 +12,7 @@ TurboRepo monorepo: Next.js (App Router, `src/`) with Tailwind CSS and next-intl
 - `apps/backend`: NestJS API and Prisma (`apps/backend/prisma`)
 - `packages/shared`: shared kernel, package `__NAMESPACE__/shared`
 - `modules/*`: domain modules (entities, value objects, use cases, tests)
+- `.docs`: project documentation (the leading dot keeps it at the top of the folder view). `.docs/design-system` holds the style material: the sources the theme came from, copied as-is (Prettier skips them), and `style-source.md`. Put new general documentation in `.docs`, not in a `docs/` folder.
 
 ## Commands
 
