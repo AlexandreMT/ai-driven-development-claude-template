@@ -7,7 +7,7 @@ test('Deve retornar uma senha', () => {
 });
 
 test('Deve lançar erro com senha vazia', () => {
-  expect(() => new Password(undefined as any)).toThrow('password.empty');
+  expect(() => new Password(undefined as unknown as string)).toThrow('password.empty');
   expect(() => new Password('')).toThrow('password.empty');
   expect(() => new Password('     ')).toThrow('password.empty');
 });

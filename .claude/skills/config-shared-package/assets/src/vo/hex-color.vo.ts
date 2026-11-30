@@ -27,8 +27,8 @@ export class HexColor extends ValueObject<string, ValueObjectConfig> {
       }
 
       return Result.ok(new HexColor(withPrefix, config));
-    } catch (error: any) {
-      return Result.fail(error.message ?? HexColor.INVALID_HEX_COLOR);
+    } catch (error: unknown) {
+      return Result.fail(error instanceof Error ? error.message : HexColor.INVALID_HEX_COLOR);
     }
   }
 

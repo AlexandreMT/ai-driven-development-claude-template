@@ -27,8 +27,8 @@ export class Id extends ValueObject<string, ValueObjectConfig> {
         throw new Error(this.INVALID_ID);
       }
       return Result.ok(new this(idValue, config));
-    } catch (error: any) {
-      return Result.fail(error.message);
+    } catch (error: unknown) {
+      return Result.fail(error instanceof Error ? error.message : this.INVALID_ID);
     }
   }
 

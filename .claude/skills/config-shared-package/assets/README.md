@@ -181,7 +181,7 @@ interface DeleteRepository {
 }
 
 // Compõe todos os quatro
-interface CrudRepository<T extends Entity<any, any>>
+interface CrudRepository<T extends Entity<unknown, EntityProps>>
   extends CreateRepository<T>, UpdateRepository<T>, FindByIdRepository<T>, DeleteRepository {}
 ```
 

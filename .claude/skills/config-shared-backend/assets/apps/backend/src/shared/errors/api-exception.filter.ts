@@ -29,15 +29,10 @@ export class ApiExceptionFilter implements ExceptionFilter {
     }
 
     if (exception instanceof HttpException) {
-      const status = exception.getStatus();
-      const payload = exception.getResponse();
-      const raw = typeof payload === 'string' ? payload : ((payload as any).message ?? exception.message);
-      const message: string[] = Array.isArray(raw) ? raw : [raw];
-
       return {
-        statusCode: status,
+        statusCode: exception.getStatus(),
         error: exception.name,
-        message,
+        message: this._messagesOf(exception.getResponse(), exception.message),
         path,
         timestamp,
       };
@@ -50,5 +45,13 @@ export class ApiExceptionFilter implements ExceptionFilter {
       path,
       timestamp,
     };
+  }
+
+  // An HttpException's response is its message, or an object whose `message` is one message or a
+  // list of them (ValidationPipe sends a list); anything else falls back to the exception's message.
+  private _messagesOf(payload: string | object, fallback: string): string[] {
+    const raw = typeof payload === 'string' ? payload : 'message' in payload ? payload.message : undefined;
+    if (Array.isArray(raw)) return raw.map(String);
+    return [typeof raw === 'string' ? raw : fallback];
   }
 }

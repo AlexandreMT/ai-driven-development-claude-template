@@ -1,5 +1,5 @@
 /// <reference types="jest" />
-import { TestEntity } from '../fixtures/test.entity';
+import { TestEntity, type TestEntityProps } from '../fixtures/test.entity';
 import { Entity, type EntityProps } from '../../../base/entity';
 
 interface FallbackEntityProps extends EntityProps {
@@ -297,7 +297,7 @@ describe('Entity', () => {
         obj: { nested: true },
       });
 
-      const result = originalEntity.cloneWith(undefined as any);
+      const result = originalEntity.cloneWith(undefined as unknown as Partial<TestEntityProps>);
 
       expect(result.isOk).toBe(true);
       expect(result.instance).not.toBe(originalEntity);
@@ -366,7 +366,7 @@ describe('Entity', () => {
 
     test('should detect type change from plain object to array in diff', () => {
       const entity = TestEntity.create({ number: 1, obj: { 0: 1, 1: 2 } });
-      const result = entity.cloneProps({ obj: [1, 2] as any });
+      const result = entity.cloneProps({ obj: [1, 2] });
       expect(result.diff.obj).toBeDefined();
     });
 
@@ -381,7 +381,7 @@ describe('Entity', () => {
       const d1 = new Date('2024-01-01T00:00:00.000Z');
       const d2 = new Date('2025-01-01T00:00:00.000Z');
       const entity = TestEntity.create({ number: 1, obj: [d1] });
-      const result = entity.cloneProps({ obj: [d2] as any });
+      const result = entity.cloneProps({ obj: [d2] });
       expect(result.diff.obj).toBeDefined();
     });
 

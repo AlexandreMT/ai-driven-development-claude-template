@@ -36,8 +36,8 @@ export class Email extends ValueObject<string, ValueObjectConfig> {
         throw new Error(Email.INVALID_EMAIL);
       }
       return Result.ok(new Email(email, config));
-    } catch (error: any) {
-      return Result.fail(error.message);
+    } catch (error: unknown) {
+      return Result.fail(error instanceof Error ? error.message : Email.INVALID_EMAIL);
     }
   }
 

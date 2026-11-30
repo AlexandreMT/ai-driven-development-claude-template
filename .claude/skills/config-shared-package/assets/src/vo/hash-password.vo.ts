@@ -23,8 +23,8 @@ export class HashPassword extends ValueObject<string, ValueObjectConfig> {
       }
 
       return Result.ok(new HashPassword(hash, config));
-    } catch (error: any) {
-      return Result.fail(error.message);
+    } catch (error: unknown) {
+      return Result.fail(error instanceof Error ? error.message : HashPassword.INVALID_HASH_PASSWORD);
     }
   }
 }

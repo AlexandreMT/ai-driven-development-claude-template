@@ -33,8 +33,8 @@ export class DayOfMonth extends ValueObject<number, ValueObjectConfig> {
       }
 
       return Result.ok(new DayOfMonth(value, config));
-    } catch (error: any) {
-      return Result.fail(error.message ?? DayOfMonth.INVALID_DAY_OF_MONTH);
+    } catch (error: unknown) {
+      return Result.fail(error instanceof Error ? error.message : DayOfMonth.INVALID_DAY_OF_MONTH);
     }
   }
 }

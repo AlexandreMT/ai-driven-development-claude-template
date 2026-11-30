@@ -43,8 +43,8 @@ export class StrongPassword extends ValueObject<string, ValueObjectConfig> {
         throw new Error(StrongPassword.WEAK_PASSWORD);
       }
       return Result.ok(new StrongPassword(value, config));
-    } catch (error: any) {
-      return Result.fail(error.message);
+    } catch (error: unknown) {
+      return Result.fail(error instanceof Error ? error.message : StrongPassword.WEAK_PASSWORD);
     }
   }
 }

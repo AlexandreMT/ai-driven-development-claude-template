@@ -58,8 +58,10 @@ describe('DateOnly', () => {
   });
 
   test('should fallback to default error when thrown value has no message', () => {
-    const originalNormalize = (DateOnly as any).normalize;
-    (DateOnly as any).normalize = () => {
+    // normalize is private: the test reaches it through the class object.
+    const target = DateOnly as unknown as { normalize: (value: unknown) => string };
+    const originalNormalize = target.normalize;
+    target.normalize = () => {
       throw {};
     };
 
@@ -68,7 +70,7 @@ describe('DateOnly', () => {
     expect(result.isFailure).toBe(true);
     expect(result.errors).toContain('INVALID_DATE_ONLY');
 
-    (DateOnly as any).normalize = originalNormalize;
+    target.normalize = originalNormalize;
   });
 
   test('should throw when create receives invalid value', () => {

@@ -35,8 +35,8 @@ export class Text extends ValueObject<string, TextConfig> {
       }
 
       return Result.ok(new this(value, config));
-    } catch (error: any) {
-      return Result.fail(error.message);
+    } catch (error: unknown) {
+      return Result.fail(error instanceof Error ? error.message : 'TEXT_INVALID');
     }
   }
 }

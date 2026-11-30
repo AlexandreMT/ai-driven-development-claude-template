@@ -23,7 +23,7 @@ test('Deve validar email', () => {
 });
 
 test('Deve lançar erro ao criar um email inválido', () => {
-  expect(() => new Email(undefined as any)).toThrow(error);
+  expect(() => new Email(undefined as unknown as string)).toThrow(error);
   expect(() => new Email('')).toThrow(error);
   expect(() => new Email('fulano')).toThrow(error);
   expect(() => new Email('fulano@zmail')).toThrow(error);

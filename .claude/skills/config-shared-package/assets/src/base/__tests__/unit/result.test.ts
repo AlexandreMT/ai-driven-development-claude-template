@@ -257,7 +257,7 @@ describe('Result', () => {
     });
 
     test('should return false when other is nullish', () => {
-      expect('hello'.equals(null as any)).toBe(false);
+      expect('hello'.equals(null as unknown as string)).toBe(false);
     });
   });
 

@@ -3,7 +3,7 @@ import { Result } from '../../result';
 
 export interface TestEntityProps extends EntityProps {
   number: number;
-  obj?: any;
+  obj?: unknown;
 }
 
 export class TestEntity extends Entity<TestEntity, TestEntityProps> {

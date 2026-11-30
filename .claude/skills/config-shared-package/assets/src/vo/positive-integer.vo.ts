@@ -29,8 +29,8 @@ export class PositiveInteger extends ValueObject<number, ValueObjectConfig> {
       }
 
       return Result.ok(new PositiveInteger(value, config));
-    } catch (error: any) {
-      return Result.fail(error.message ?? PositiveInteger.INVALID_POSITIVE_INTEGER);
+    } catch (error: unknown) {
+      return Result.fail(error instanceof Error ? error.message : PositiveInteger.INVALID_POSITIVE_INTEGER);
     }
   }
 }

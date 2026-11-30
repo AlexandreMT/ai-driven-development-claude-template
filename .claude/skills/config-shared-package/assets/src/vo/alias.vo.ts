@@ -80,8 +80,8 @@ export class Alias extends ValueObject<string, ValueObjectConfig> {
       }
 
       return Result.ok(new Alias(normalized, config));
-    } catch (error: any) {
-      return Result.fail(error.message ?? Alias.INVALID_ALIAS);
+    } catch (error: unknown) {
+      return Result.fail(error instanceof Error ? error.message : Alias.INVALID_ALIAS);
     }
   }
 }

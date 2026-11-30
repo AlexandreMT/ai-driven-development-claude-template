@@ -23,8 +23,8 @@ export class DateOnly extends ValueObject<string, ValueObjectConfig> {
     try {
       const normalizedValue = DateOnly.normalize(value);
       return Result.ok(new DateOnly(normalizedValue, config));
-    } catch (error: any) {
-      return Result.fail(error.message ?? DateOnly.INVALID_DATE_ONLY);
+    } catch (error: unknown) {
+      return Result.fail(error instanceof Error ? error.message : DateOnly.INVALID_DATE_ONLY);
     }
   }
 

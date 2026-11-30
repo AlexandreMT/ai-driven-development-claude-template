@@ -13,7 +13,7 @@ test('Deve validar cor em hexadecimal', () => {
   expect(HexColor.isValid('#FF0000')).toBe(true);
   expect(HexColor.isValid('#F00')).toBe(true);
 
-  expect(HexColor.isValid(null as any)).toBe(false);
+  expect(HexColor.isValid(null as unknown as string)).toBe(false);
   expect(HexColor.isValid('     ')).toBe(false);
   expect(HexColor.isValid('JJJ')).toBe(false);
   expect(HexColor.isValid('111')).toBe(false);
@@ -21,7 +21,7 @@ test('Deve validar cor em hexadecimal', () => {
 });
 
 test('Deve lançar erro ao tentar criar cor inválida', () => {
-  expect(() => new HexColor(null as any)).toThrow(error);
+  expect(() => new HexColor(null as unknown as string)).toThrow(error);
   expect(() => new HexColor('   ')).toThrow(error);
   expect(() => new HexColor('JJJ')).toThrow(error);
   expect(() => new HexColor('111')).toThrow(error);

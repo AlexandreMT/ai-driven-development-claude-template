@@ -20,6 +20,12 @@ export interface ClonePropsResult<Props> {
   diff: EntityDiff<Props>;
 }
 
+// The concrete entity class, as `cloneWith` calls it: its constructor, and `tryCreate` when it has one.
+type EntityClass<Type, Props> = {
+  new (props: Props): Type;
+  tryCreate?: (props: Props) => Result<Type>;
+};
+
 export abstract class Entity<Type, Props extends EntityProps> {
   readonly id: string;
 
@@ -67,7 +73,8 @@ export abstract class Entity<Type, Props extends EntityProps> {
 
   public cloneWith(overrides: Partial<Props>): Result<Type> {
     const { props } = this.cloneProps(overrides);
-    const constructorRef = this.constructor as any;
+    // The constructor property is typed Function; at runtime it is the concrete subclass.
+    const constructorRef = this.constructor as unknown as EntityClass<Type, Props>;
     const tryCreate = constructorRef.tryCreate;
 
     if (typeof tryCreate === 'function') {
@@ -136,23 +143,28 @@ export abstract class Entity<Type, Props extends EntityProps> {
     return val !== null && typeof val === 'object' && !Array.isArray(val) && Object.getPrototypeOf(val) === Object.prototype;
   }
 
-  private deepMerge(target: any, source: any): any {
-    if (!this.isPlainObject(source)) {
-      return target;
-    }
-
-    for (const key of Object.keys(source)) {
-      if (this.isPlainObject(source[key])) {
-        if (!this.isPlainObject(target[key])) target[key] = {};
-        this.deepMerge(target[key], source[key]);
-      } else {
-        target[key] = source[key];
-      }
+  private deepMerge<Value>(target: Value, source: unknown): Value {
+    if (typeof target === 'object' && target !== null && this.isPlainObject(source)) {
+      this.mergeInto(target as Record<string, unknown>, source);
     }
     return target;
   }
 
-  private isEqual(left: any, right: any): boolean {
+  private mergeInto(target: Record<string, unknown>, source: Record<string, unknown>): void {
+    for (const key of Object.keys(source)) {
+      const value = source[key];
+      if (this.isPlainObject(value)) {
+        const current = target[key];
+        const nested = this.isPlainObject(current) ? current : {};
+        target[key] = nested;
+        this.mergeInto(nested, value);
+      } else {
+        target[key] = value;
+      }
+    }
+  }
+
+  private isEqual(left: unknown, right: unknown): boolean {
     if (left === right) {
       return true;
     }
@@ -177,7 +189,9 @@ export abstract class Entity<Type, Props extends EntityProps> {
         return false;
       }
 
-      return leftKeys.every((key) => this.isEqual(left[key], right[key]));
+      const leftRecord = left as Record<string, unknown>;
+      const rightRecord = right as Record<string, unknown>;
+      return leftKeys.every((key) => this.isEqual(leftRecord[key], rightRecord[key]));
     }
 
     return false;

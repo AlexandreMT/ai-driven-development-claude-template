@@ -52,6 +52,15 @@ if (!Object.getOwnPropertyDescriptor(String.prototype, 'equals')) {
   });
 }
 
+// What a thrown value fails with: an Error's message, the code or codes a string or string list
+// carries, else the generic failure.
+function failureOf(e: unknown): string | string[] {
+  if (e instanceof Error) return e.message;
+  if (typeof e === 'string') return e;
+  if (Array.isArray(e) && e.every((item) => typeof item === 'string')) return e;
+  return 'RESULT_FAILED';
+}
+
 export class Result<T> {
   constructor(
     private readonly _instance?: T | null,
@@ -82,9 +91,8 @@ export class Result<T> {
       }
 
       return Result.ok(result);
-    } catch (e: any) {
-      const error = e instanceof Error ? e.message : e;
-      return Result.fail<T | void>(error);
+    } catch (e: unknown) {
+      return Result.fail<T | void>(failureOf(e));
     }
   }
 
@@ -98,9 +106,8 @@ export class Result<T> {
       }
 
       return Result.ok<T>(result);
-    } catch (e: any) {
-      const error = e instanceof Error ? e.message : e;
-      return Result.fail<T>(error);
+    } catch (e: unknown) {
+      return Result.fail<T>(failureOf(e));
     }
   }
 
@@ -124,15 +131,16 @@ export class Result<T> {
     return !!this.errors;
   }
 
-  get withFail(): Result<any> {
-    return Result.fail<any>(this.errors!);
+  // `never` has no instance, so the failure fits any `Result<U>` the caller returns.
+  get withFail(): Result<never> {
+    return Result.fail<never>(this.errors!);
   }
 
   get validator(): ResultValidator<T, Result<T>> {
     return new ResultValidator<T, Result<T>>(this);
   }
 
-  static combine<const R extends readonly Result<any>[]>(
+  static combine<const R extends readonly Result<unknown>[]>(
     results: R,
   ): Result<{ [K in keyof R]: R[K] extends Result<infer T> ? T : never }> {
     const errors = results.filter((r) => r.isFailure);

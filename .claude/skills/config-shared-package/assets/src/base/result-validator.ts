@@ -12,8 +12,8 @@ type ResultValidationSource<T> = {
 export class ResultValidator<T, TSource extends ResultValidationSource<T> = ResultValidationSource<T>> {
   constructor(private readonly source: TSource) {}
 
-  throwsIfTrue(
-    this: ResultValidator<boolean, any>,
+  throwsIfTrue<TBooleanSource extends ResultValidationSource<boolean>>(
+    this: ResultValidator<boolean, TBooleanSource>,
     error: ResultValidationError = 'RESULT_EXPRESSION_TRUE',
     exceptionFactory?: ResultExceptionFactory,
   ) {
@@ -24,8 +24,8 @@ export class ResultValidator<T, TSource extends ResultValidationSource<T> = Resu
     return this;
   }
 
-  throwsIfFalse(
-    this: ResultValidator<boolean, any>,
+  throwsIfFalse<TBooleanSource extends ResultValidationSource<boolean>>(
+    this: ResultValidator<boolean, TBooleanSource>,
     error: ResultValidationError = 'RESULT_EXPRESSION_FALSE',
     exceptionFactory?: ResultExceptionFactory,
   ) {

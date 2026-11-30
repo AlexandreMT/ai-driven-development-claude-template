@@ -2,7 +2,7 @@ export interface MetadataProps {
   module?: string | null;
   object?: string | null;
   attribute?: string | null;
-  value?: any;
+  value?: unknown;
   id?: string | null;
 }
 
@@ -21,8 +21,8 @@ export class Metadata {
     return this.props.attribute;
   }
 
-  get value(): any {
-    return this.props.value!;
+  get value(): unknown {
+    return this.props.value;
   }
 
   get id(): string | null | undefined {
@@ -50,7 +50,7 @@ export class Metadata {
     });
   }
 
-  withValue(value?: any): Metadata {
+  withValue(value?: unknown): Metadata {
     return new Metadata({
       ...this.props,
       value,
@@ -64,7 +64,7 @@ export class Metadata {
     });
   }
 
-  to(attribute: string, value?: any): Metadata {
+  to(attribute: string, value?: unknown): Metadata {
     return new Metadata({
       ...this.props,
       attribute,

@@ -23,19 +23,15 @@ describe('Email', () => {
   });
 
   test('should return empty local when split result is undefined', () => {
-    const email = Object.create(Email.prototype) as Email & { value: any };
-    email.value = {
-      split: () => undefined,
-    };
+    const email = Object.create(Email.prototype) as Email;
+    Object.defineProperty(email, 'value', { value: { split: () => undefined } });
 
     expect(email.local).toBe('');
   });
 
   test('should return empty domain when split has no domain part', () => {
-    const email = Object.create(Email.prototype) as Email & { value: any };
-    email.value = {
-      split: () => ['only-local'],
-    };
+    const email = Object.create(Email.prototype) as Email;
+    Object.defineProperty(email, 'value', { value: { split: () => ['only-local'] } });
 
     expect(email.domain).toBe('');
   });
