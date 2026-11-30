@@ -6,7 +6,7 @@ import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { loadSkillConfig } from '../../utils/resolve-skill-config.mjs';
 import { requireProjectAnswer } from '../../utils/project-answers.mjs';
-import { packageManagerField } from './package-manager-field.mjs';
+import { devEnginesWithNpmRange, packageManagerField } from './package-manager-field.mjs';
 import { buildEnvEntries, upsertEnvContent, KEEP_EXISTING_ENV_KEYS } from './env-entries.mjs';
 import { createSkillRunLogger } from '../../utils/skill-run-log.mjs';
 import { createSkillRunOps } from '../../utils/skill-run-ops.mjs';
@@ -382,6 +382,7 @@ async function ensureTurboRoot(rootDir, scope) {
   nextPkg.scripts.lint = nextPkg.scripts.lint ?? 'turbo run lint';
   nextPkg.scripts.test = 'turbo run test';
   nextPkg.packageManager = packageManagerField(nextPkg, execFileSync('npm', ['--version'], { encoding: 'utf8' }).trim());
+  if (nextPkg.devEngines) nextPkg.devEngines = devEnginesWithNpmRange(nextPkg.devEngines);
 
   const turboExists = await pathExists(turboPath);
   if (!turboExists) {

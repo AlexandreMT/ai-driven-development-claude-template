@@ -53,6 +53,7 @@ Defaults come from `skills.config.json`:
    - `private = true`
    - `workspaces` containing `apps/*`, `modules/*` and `packages/*`
    - `devDependencies` containing `turbo`, `ts-node` and `prettier`
+   - `packageManager` an exact `npm@<version>` (Turbo needs it exact); an exact npm in `devEngines.packageManager` becomes `^<version>`, since npm refuses every command when its version does not match (another Node.js release ships another npm)
 10. Ensure a root `.prettierrc` with the workspace's default formatting config, and a root `.prettierignore` containing `.docs/design-system/*/` (the style sources `config-theme` copies as-is; existing lines stay).
 11. Update `turbo.json`:
     - `tasks.test.cache = false`
