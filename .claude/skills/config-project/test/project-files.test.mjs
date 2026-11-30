@@ -89,6 +89,7 @@ test('turbo dev builds the workspace dependencies first and stays persistent and
 test('the project .gitignore keeps local secrets out of git', () => {
   assert.ok(PROJECT_GITIGNORE_LINES.includes('.mcp.json'));
   assert.ok(PROJECT_GITIGNORE_LINES.includes('.claude/settings.local.json'));
+  assert.ok(PROJECT_GITIGNORE_LINES.includes('*.tsbuildinfo'));
   const next = withGitignoreLines('node_modules/\n.mcp.json\n', PROJECT_GITIGNORE_LINES);
   assert.equal(next.match(/^\.mcp\.json$/gm).length, 1);
   assert.match(next, /^\.claude\/settings\.local\.json$/m);

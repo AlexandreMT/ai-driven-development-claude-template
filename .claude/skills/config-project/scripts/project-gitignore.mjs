@@ -1,10 +1,12 @@
 // Local files a generated project never commits: MCP config (it can hold tokens), personal
-// Claude settings, and the answer files /new-project and config-theme write as tool input.
+// Claude settings, the answer files /new-project and config-theme write as tool input, and
+// TypeScript's incremental build info (the NestJS 12 build writes it next to tsconfig.build.json).
 export const PROJECT_GITIGNORE_LINES = [
   '.mcp.json',
   '.claude/settings.local.json',
   '.claude/skills/.env/new-project-answers.json',
   '.claude/skills/.env/theme-source.txt',
+  '*.tsbuildinfo',
 ];
 
 // `content` with every missing line appended; existing lines and their order stay.
