@@ -104,10 +104,27 @@ test('without a decided table the install fails instead of guessing', async () =
   }
 });
 
-test('jwt assets read JWT_SECRET with no default secret', async () => {
+test('jwt assets read JWT_SECRET only through the shared check, with no default secret', async () => {
   for (const name of ['auth/jwt.strategy.ts', 'shared.module.jwt.ts']) {
     const source = await readAsset(name);
-    assert.match(source, /configService\.getOrThrow<string>\('JWT_SECRET'\)/, name);
-    assert.doesNotMatch(source, /'JWT_SECRET',/, name);
+    assert.match(source, /readJwtSecret\(configService\)/, name);
+    assert.doesNotMatch(source, /getOrThrow/, name);
+    assert.doesNotMatch(source, /'JWT_SECRET'/, name);
   }
+});
+
+test('the shared check rejects a missing, empty or short JWT_SECRET and says how to fix it', async () => {
+  const source = await readAsset('auth/jwt-secret.config.ts');
+  assert.match(source, /configService\.get<string>\('JWT_SECRET'\)/);
+  assert.match(source, /MIN_JWT_SECRET_LENGTH = 32/);
+  assert.match(source, /secret\.length < MIN_JWT_SECRET_LENGTH/);
+  assert.match(source, /apps\/backend\/\.env/);
+  assert.match(source, /openssl rand -hex 32/);
+  assert.doesNotMatch(source, /\?\?|\|\|\s*['"`]/, 'no default secret');
+});
+
+test('only jwt copies the shared check, and the barrel exports it', async () => {
+  assert.ok(planSharedBackendAssets('jwt').some((a) => a.to === 'auth/jwt-secret.config.ts'));
+  assert.ok(!planSharedBackendAssets('none').some((a) => a.to.includes('jwt-secret')));
+  assert.match(await readAsset('auth/index.ts'), /export \* from '\.\/jwt-secret\.config'/);
 });

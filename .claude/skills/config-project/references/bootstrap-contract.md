@@ -62,7 +62,7 @@ Defaults come from `skills.config.json`:
     - `<backendAppPath>/.env` and `.env.example`:
       - `<backendPortEnvVar>=<backendPort>`
       - `DATABASE_URL` is written by `config-prisma` (it picks the Postgres host port)
-      - `JWT_SECRET` only when the `auth` answer is `jwt` (random 64-hex secret in `.env`, `"YOUR_SECRET_HERE"` in `.env.example`); never written for `none`
+      - `JWT_SECRET` only when the `auth` answer is `jwt` (random 64-hex secret in `.env`, an empty `JWT_SECRET=""` in `.env.example`); never written for `none`
 14. Update `<backendAppPath>/src/main.ts` incrementally with:
     - `import "dotenv/config"`
     - `app.enableCors()`

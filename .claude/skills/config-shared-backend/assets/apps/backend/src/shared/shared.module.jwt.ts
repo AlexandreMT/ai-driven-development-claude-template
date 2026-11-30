@@ -3,6 +3,7 @@ import { APP_GUARD } from '@nestjs/core';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { JwtModule } from '@nestjs/jwt';
 import { PassportModule } from '@nestjs/passport';
+import { readJwtSecret } from './auth/jwt-secret.config';
 import { JwtStrategy } from './auth/jwt.strategy';
 import { JwtGuard } from './auth/jwt.guard';
 
@@ -15,7 +16,7 @@ import { JwtGuard } from './auth/jwt.guard';
       imports: [ConfigModule],
       inject: [ConfigService],
       useFactory: (configService: ConfigService) => ({
-        secret: configService.getOrThrow<string>('JWT_SECRET'),
+        secret: readJwtSecret(configService),
         signOptions: { expiresIn: '7d' },
       }),
     }),

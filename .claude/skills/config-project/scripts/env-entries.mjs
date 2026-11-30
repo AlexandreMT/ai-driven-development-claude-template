@@ -11,7 +11,7 @@ export function buildEnvEntries({ auth, frontendPort, backendPort, frontendApiUr
   };
   const backend = { ...backendExample };
   if (auth === 'jwt') {
-    backendExample.JWT_SECRET = '"YOUR_SECRET_HERE"';
+    backendExample.JWT_SECRET = '""';
     backend.JWT_SECRET = `"${randomBytes(32).toString('hex')}"`;
   }
   return { frontend, backend, backendExample };

@@ -22,6 +22,7 @@ const ERROR_ASSETS = ['errors/api-exception.filter.ts', 'errors/api-error-respon
 const JWT_ASSETS = [
   'auth/jwt.strategy.ts',
   'auth/jwt.guard.ts',
+  'auth/jwt-secret.config.ts',
   'auth/auth-user.mapper.ts',
   'auth/index.ts',
   'decorators/public.decorator.ts',

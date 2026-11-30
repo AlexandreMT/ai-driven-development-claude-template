@@ -19,7 +19,7 @@ cp apps/frontend/.env.example apps/frontend/.env
 ```
 <!-- if:auth=jwt -->
 
-Then set `JWT_SECRET` in `apps/backend/.env` to a random value, for example the output of `openssl rand -hex 32`. The backend refuses to start without it.
+Then set `JWT_SECRET` in `apps/backend/.env` to a random value, for example the output of `openssl rand -hex 32`. The backend refuses to start until it is set to at least 32 characters.
 <!-- endif -->
 
 `npm run dev` starts Postgres through Docker Compose, builds the shared packages, then starts the frontend (http://localhost:3000) and the backend (http://localhost:4000). The Postgres host port is in `apps/backend/docker-compose.yml` and `DATABASE_URL`; when 5432 is taken on your machine, change both.

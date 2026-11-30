@@ -26,7 +26,7 @@ It then creates the frontend/backend only when needed, applies the namespace fro
 8. Install only missing dependencies (`turbo`, `ts-node`, `prettier` at the root; `dotenv` in the backend) at the decided versions.
 9. Update the root `package.json`, ensure a root `.prettierrc`, and update `turbo.json` incrementally (`dev` depends on `^build`, so a fresh clone builds `packages/shared` before the apps start).
 10. Ensure `images.remotePatterns` in the frontend `next.config.ts|js|mjs` allows remote images over `http` and `https` with `hostname: "**"`.
-11. Upsert frontend/backend `.env` and `.env.example` (extra keys are kept). `DATABASE_URL` is left to `config-prisma`, which picks the Postgres host port. `JWT_SECRET` is written only when `auth` is `jwt` (random secret in `.env`, placeholder in `.env.example`); an existing value is never rotated. The script needs the `/new-project` answers and fails before changing anything if `auth` is not set.
+11. Upsert frontend/backend `.env` and `.env.example` (extra keys are kept). `DATABASE_URL` is left to `config-prisma`, which picks the Postgres host port. `JWT_SECRET` is written only when `auth` is `jwt` (random secret in `.env`, empty value in `.env.example`, which the backend rejects until it is set); an existing value is never rotated. The script needs the `/new-project` answers and fails before changing anything if `auth` is not set.
 12. Patch the backend `main.ts` incrementally (`dotenv/config`, `app.enableCors()`, port from `backendPortEnvVar`).
 13. Format the project with `npm run format` at the repository root.
 
