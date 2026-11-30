@@ -18,7 +18,7 @@ import {
   projectSpec,
   readScaffoldFacts,
   recordDecisions,
-  reinstallChangedVersions,
+  alignInstalledProject,
   settleVersionCheck,
   syncLegacyPeerDeps,
   undecidedConflicts,
@@ -464,12 +464,26 @@ test('a legacy-peer-deps line the kit did not write stays without force-latest',
   assert.equal(await readFile(path.join(rootDir, '.npmrc'), 'utf8'), 'legacy-peer-deps=true\n');
 });
 
+test('a legacy-peer-deps line the user wrote survives force-latest and a redecide', async () => {
+  await writeState(recordDecisions(conflictState(), { 'ts-jest>typescript': 'force-latest' }));
+  await writeFile(path.join(rootDir, '.npmrc'), 'legacy-peer-deps=true\n');
+  assert.equal(await syncLegacyPeerDeps(rootDir, await readState()), null);
+  assert.equal((await readState()).legacyPeerDeps, false);
+  const cleared = clearDecision(await readState(), 'ts-jest>typescript', { installed: true });
+  assert.equal(cleared.legacyPeerDeps, false);
+  await writeState(recordDecisions(cleared, { 'ts-jest>typescript': 'peer-compatible' }));
+  assert.equal(await syncLegacyPeerDeps(rootDir, await readState()), null);
+  assert.equal(await readFile(path.join(rootDir, '.npmrc'), 'utf8'), 'legacy-peer-deps=true\n');
+});
+
 test('clearing a decision of an installed project remembers the installed table and the kit .npmrc line', () => {
   const forced = recordDecisions(conflictState(), { 'ts-jest>typescript': 'force-latest' });
   const cleared = clearDecision(forced, 'ts-jest>typescript', { installed: true });
   assert.deepEqual(cleared.installed, forced.decided);
   // Projects bootstrapped before the kit recorded its .npmrc line: a force-latest decision wrote it.
   assert.equal(cleared.legacyPeerDeps, true);
+  // A table that records the line as the user's keeps it so.
+  assert.equal(clearDecision({ ...forced, legacyPeerDeps: false }, 'ts-jest>typescript', { installed: true }).legacyPeerDeps, false);
   // Cleared again before the new decision is installed: the table installed is still the first one.
   const redecided = recordDecisions(cleared, { 'ts-jest>typescript': 'peer-compatible' });
   assert.deepEqual(clearDecision(redecided, 'ts-jest>typescript', { installed: true }).installed, forced.decided);
@@ -494,57 +508,90 @@ test('settleVersionCheck re-checks the versions a changed decision moved', async
   assert.equal(await settleVersionCheck({ rootDir: path.join(rootDir, 'missing'), view: registry.view }), null);
 });
 
-// A generated project: root (scaffold typescript), a backend app and packages/shared (kit packages).
+// A generated project after a redecide: typescript moved from 7.0.2 to 6.0.3 (below its latest).
+// The scaffold declares typescript at the root, in the backend and in create-turbo's
+// packages/typescript-config; the kit declared it in packages/shared and apps/frontend.
 async function installedProject(state) {
-  await writeJson('package.json', { workspaces: ['apps/*', 'packages/*', 'modules/*'], devDependencies: { typescript: '^5.9.3', turbo: '^2.6.0' } });
+  await writeJson('package.json', { name: 'root', workspaces: ['apps/*', 'packages/*', 'modules/*'], devDependencies: { typescript: '^5.9.3', turbo: '^2.6.0' } });
   await writeJson('apps/backend/package.json', { dependencies: { dotenv: '^17.0.0' }, devDependencies: { typescript: '^5.9.3' } });
-  await writeJson('packages/shared/package.json', { devDependencies: { typescript: '^7.0.2', 'ts-jest': '^29.4.15', jest: '^30.5.2' } });
-  await writeJson('modules/books/package.json', { dependencies: { typescript: '^7.0.2' } });
+  await writeJson('apps/frontend/package.json', { dependencies: { typescript: '^7.0.2' }, devDependencies: { typescript: '^7.0.2' } });
+  await writeJson('packages/typescript-config/package.json', { devDependencies: { typescript: '^7.0.2' } });
+  await writeJson('packages/shared/package.json', { name: 'shared', devDependencies: { typescript: '^7.0.2', 'ts-jest': '^29.4.15', jest: '^30.5.2' } });
+  for (const dir of ['.', 'apps/backend', 'packages/shared']) await writeJson(`${dir}/node_modules/marker/package.json`, {});
+  await writeFile(path.join(rootDir, 'package-lock.json'), '{}');
   await writeState(state);
 }
 const installedState = (overrides = {}) => ({
   ...recordDecisions(conflictState(), { 'ts-jest>typescript': 'peer-compatible' }),
   scaffold: { '.': { typescript: '5.9.3' }, 'apps/backend': { typescript: '5.9.3' } },
+  targets: { '.': ['turbo'], 'apps/frontend': ['typescript'], [KERNEL]: ['ts-jest', 'typescript', 'jest'] },
   installed: { 'ts-jest': '29.4.15', typescript: '7.0.2', jest: '30.5.2' },
   ...overrides,
 });
+const readManifest = async (dir) => JSON.parse(await readFile(path.join(rootDir, dir, 'package.json'), 'utf8'));
+const relaidOut = () => ['package-lock.json', 'node_modules', 'apps/backend/node_modules', 'packages/shared/node_modules'].every((item) => !existsSync(path.join(rootDir, item)));
 
-test('a changed decided version is reinstalled in every workspace that declares it, keeping the dependency kind', async () => {
+test('a changed decision is written where the kit declared the package, then the install is laid out again', async () => {
   await installedProject(installedState());
   const calls = [];
   const run = async (argv, cwd) => calls.push([path.relative(rootDir, cwd) || '.', argv.join(' ')]);
-  assert.deepEqual(await reinstallChangedVersions({ rootDir, run }), ['typescript@6.0.3']);
-  // The scaffold's own typescript (root, backend) is a fact and never moves.
-  assert.deepEqual(calls, [
-    ['packages/shared', 'npm install -D typescript@6.0.3'],
-    ['modules/books', 'npm install typescript@6.0.3'],
-  ]);
-  assert.equal('installed' in (await readState()), false);
+  const result = await alignInstalledProject({ rootDir, run });
+  // Kept below its latest release, so a fresh install without the lockfile cannot float it up.
+  assert.deepEqual(result.rewritten, ['typescript@6.0.3']);
+  assert.deepEqual((await readManifest(KERNEL)).devDependencies, { typescript: '6.0.3', 'ts-jest': '^29.4.15', jest: '^30.5.2' });
+  assert.deepEqual(await readManifest('apps/frontend'), { dependencies: { typescript: '6.0.3' }, devDependencies: { typescript: '6.0.3' } });
+  // The scaffold's own entries never move, in any workspace.
+  assert.equal((await readManifest('.')).devDependencies.typescript, '^5.9.3');
+  assert.equal((await readManifest('apps/backend')).devDependencies.typescript, '^5.9.3');
+  assert.equal((await readManifest('packages/typescript-config')).devDependencies.typescript, '^7.0.2');
+  assert.ok(relaidOut());
+  assert.deepEqual(calls, [['.', 'npm install']]);
+  const state = await readState();
+  assert.equal('installed' in state, false);
+  assert.equal('relayout' in state, false);
+
   calls.length = 0;
-  assert.deepEqual(await reinstallChangedVersions({ rootDir, run }), []);
+  assert.deepEqual(await alignInstalledProject({ rootDir, run }), { npmrc: null, rewritten: [], relaidOut: false });
   assert.deepEqual(calls, []);
 });
 
-test('an interrupted reinstall finishes on the next run', async () => {
-  const state = installedState({ installed: { 'ts-jest': '29.4.14', typescript: '7.0.2', jest: '30.5.2' } });
-  await installedProject(state);
-  const calls = [];
-  const failing = async (argv) => {
-    if (argv.at(-1) === 'typescript@6.0.3') throw new Error('network down');
-    calls.push(argv.at(-1));
-  };
-  await assert.rejects(reinstallChangedVersions({ rootDir, run: failing }), /network down/);
-  assert.deepEqual(calls, ['ts-jest@29.4.15']);
-  assert.deepEqual((await readState()).installed, { 'ts-jest': '29.4.15', typescript: '7.0.2', jest: '30.5.2' });
-  calls.length = 0;
-  await reinstallChangedVersions({ rootDir, run: async (argv) => calls.push(argv.at(-1)) });
-  assert.deepEqual(calls, ['typescript@6.0.3', 'typescript@6.0.3']);
+test('nothing to change: the install stays as it is', async () => {
+  const state = installedState({ installed: undefined });
+  await installedProject({ ...state, installed: state.decided });
+  await writeJson(`${KERNEL}/package.json`, { devDependencies: { typescript: '6.0.3', 'ts-jest': '^29.4.15', jest: '^30.5.2' } });
+  await writeJson('apps/frontend/package.json', { dependencies: { typescript: '6.0.3' } });
+  const result = await alignInstalledProject({ rootDir, run: async () => assert.fail('no install') });
+  assert.deepEqual(result, { npmrc: null, rewritten: [], relaidOut: false });
+  assert.ok(existsSync(path.join(rootDir, 'package-lock.json')));
   assert.equal('installed' in (await readState()), false);
 });
 
-test('reinstallChangedVersions refuses while a conflict is undecided', async () => {
+test('a changed .npmrc alone lays the install out again', async () => {
+  const forced = recordDecisions(conflictState(), { 'ts-jest>typescript': 'force-latest' });
+  await installedProject({ ...forced, scaffold: {}, targets: { [KERNEL]: ['ts-jest', 'typescript', 'jest'] }, installed: forced.decided });
+  const calls = [];
+  const result = await alignInstalledProject({ rootDir, run: async (argv) => calls.push(argv.join(' ')) });
+  assert.deepEqual(result, { npmrc: 'added', rewritten: [], relaidOut: true });
+  assert.deepEqual(calls, ['npm install']);
+  assert.ok(relaidOut());
+});
+
+test('an interrupted install is laid out again on the next run', async () => {
+  await installedProject(installedState());
+  await assert.rejects(alignInstalledProject({ rootDir, run: async () => { throw new Error('network down'); } }), /network down/);
+  const state = await readState();
+  assert.equal(state.relayout, true);
+  assert.equal((await readManifest(KERNEL)).devDependencies.typescript, '6.0.3');
+  const calls = [];
+  const result = await alignInstalledProject({ rootDir, run: async (argv) => calls.push(argv.join(' ')) });
+  assert.deepEqual(calls, ['npm install']);
+  assert.equal(result.relaidOut, true);
+  assert.equal('relayout' in (await readState()), false);
+});
+
+test('alignInstalledProject refuses while a conflict is undecided', async () => {
   await installedProject(installedState({ decisions: {} }));
-  await assert.rejects(reinstallChangedVersions({ rootDir, run: async () => assert.fail('no install') }), /undecided/);
+  await assert.rejects(alignInstalledProject({ rootDir, run: async () => assert.fail('no install') }), /undecided/);
 });
 
 test('the force-latest option says it relaxes the peer checks in .npmrc', async () => {

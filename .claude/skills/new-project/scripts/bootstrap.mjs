@@ -6,15 +6,14 @@ import { parseArgs } from 'node:util';
 import { pathToFileURL } from 'node:url';
 import { readProjectAnswers, validateAnswers, writeProjectAnswers } from '../../utils/project-answers.mjs';
 import {
+  alignInstalledProject,
   clearDecision,
   DECISION_EXIT_CODE,
   describeConflict,
   planVersionGroups,
   readVersionCheck,
   recordDecisions,
-  reinstallChangedVersions,
   settleVersionCheck,
-  syncLegacyPeerDeps,
   undecidedConflicts,
   VERSION_CHECK_PATH,
   versionTable,
@@ -29,6 +28,8 @@ const COMPOSE_PATH = 'apps/backend/docker-compose.yml';
 const DECISION_STEP = 'config-project';
 // A version decision can be changed (--redecide) until this step passed.
 const DECISIONS_FINAL_STEP = 'verify';
+// The name a failure to bring the installed project in line with a changed decision is reported as.
+const ALIGN_STEP = 'align-versions';
 // The first step that consumes each answer; once it completed, the bootstrap cannot change it.
 const ANSWER_CONSUMERS = {
   slug: 'config-project',
@@ -232,19 +233,18 @@ async function redecide(rootDir, keys, completed) {
 
 // Once config-project completed, config-project does not run again; a decision changed since
 // (--redecide) is handled here. While a conflict is undecided: 'decision'. Once all are decided:
-// the changed versions are re-checked (which can find new conflicts to decide), .npmrc follows the
-// decisions, and every package whose decided version changed is installed again: 'aligned'.
-// Nothing changed: 'unchanged'. Idempotent: an interrupted run finishes on the next one.
+// the changed versions are re-checked (which can find new conflicts to decide), then
+// alignInstalledProject writes the decided versions into the manifests, syncs .npmrc and, when
+// anything changed, lays the install out again: 'aligned'. Nothing pending: 'unchanged'.
+// Idempotent: an interrupted run finishes on the next one.
 export async function alignDecidedVersions({ rootDir, completed, run = spawnCommand, view }) {
   if (!completed.includes(DECISION_STEP)) return { status: 'unchanged' };
   const recorded = await readVersionCheck(rootDir);
-  if (!recorded || (!recorded.installed && undecidedConflicts(recorded).length === 0)) return { status: 'unchanged' };
+  if (!recorded || (!recorded.installed && !recorded.relayout && undecidedConflicts(recorded).length === 0)) return { status: 'unchanged' };
   const state = await settleVersionCheck({ rootDir, groups: planVersionGroups(), ...(view ? { view } : {}) });
   const conflicts = undecidedConflicts(state);
   if (conflicts.length > 0) return { status: 'decision', conflicts };
-  const npmrc = await syncLegacyPeerDeps(rootDir, state);
-  const reinstalled = await reinstallChangedVersions({ rootDir, run });
-  return { status: 'aligned', npmrc, reinstalled };
+  return { status: 'aligned', ...(await alignInstalledProject({ rootDir, run })) };
 }
 
 async function main() {
@@ -312,7 +312,7 @@ async function main() {
     aligned = await alignDecidedVersions({ rootDir, completed: (await readBootstrapState(rootDir)).completed });
   } catch (error) {
     console.log(`Re-run /new-project to resume.`);
-    console.log(`FAILED ${DECISION_STEP}: ${error.message}`);
+    console.log(`FAILED ${ALIGN_STEP}: ${error.message}`);
     return 1;
   }
   if (aligned.status === 'decision') {
@@ -324,7 +324,8 @@ async function main() {
   if (aligned.status === 'aligned') {
     if (aligned.npmrc === 'added') console.log('A force-latest decision keeps a peer conflict: legacy-peer-deps=true written to .npmrc.');
     if (aligned.npmrc === 'removed') console.log('No force-latest decision is left: legacy-peer-deps=true removed from .npmrc.');
-    if (aligned.reinstalled.length > 0) console.log(`Installed again at the decided versions: ${aligned.reinstalled.join(', ')}`);
+    if (aligned.rewritten.length > 0) console.log(`Decided versions written to the manifests: ${aligned.rewritten.join(', ')}`);
+    if (aligned.relaidOut) console.log('package-lock.json and node_modules removed; npm install laid the project out again.');
   }
 
   const result = await runBootstrap({ rootDir, steps: buildSteps(answers) });

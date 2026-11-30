@@ -432,18 +432,43 @@ async function redecidedProject() {
 test('alignDecidedVersions brings an installed project in line with a changed decision', async () => {
   const { view } = await redecidedProject();
   const calls = [];
-  const run = async (argv, cwd) => calls.push([path.relative(rootDir, cwd), argv.join(' ')]);
+  const run = async (argv, cwd) => calls.push([path.relative(rootDir, cwd) || '.', argv.join(' ')]);
   const result = await alignDecidedVersions({ rootDir, completed: ['config-project', 'config-shared-package'], run, view });
   assert.equal(result.status, 'aligned');
-  assert.deepEqual(calls, [['packages/shared', 'npm install -D typescript@6.0.3']]);
+  assert.deepEqual(result.rewritten, ['typescript@6.0.3']);
+  assert.deepEqual(calls, [['.', 'npm install']]);
+  const shared = JSON.parse(await readFile(path.join(rootDir, 'packages/shared/package.json'), 'utf8'));
+  assert.deepEqual(shared.devDependencies, { typescript: '6.0.3', 'ts-jest': '^29.4.15' });
   assert.equal(await readFile(path.join(rootDir, '.npmrc'), 'utf8'), 'engine-strict=true\n');
   const state = await versionState();
   assert.equal('installed' in state, false);
   assert.equal('legacyPeerDeps' in state, false);
 
+  // An install interrupted after the manifests were written runs again.
+  await writeFile(path.join(rootDir, '.claude/skills/.env/version-check.json'), JSON.stringify({ ...(await versionState()), relayout: true }));
+  calls.length = 0;
+  assert.equal((await alignDecidedVersions({ rootDir, completed: ['config-project'], run, view })).relaidOut, true);
+  assert.deepEqual(calls, [['.', 'npm install']]);
+
   // Nothing left to align: no registry call, no install.
   const offline = async () => assert.fail('nothing changed');
   assert.equal((await alignDecidedVersions({ rootDir, completed: ['config-project'], run: offline, view: offline })).status, 'unchanged');
+});
+
+test('CLI reports a failure to bring the project in line as FAILED align-versions', async () => {
+  await installedWithDecision('peer-compatible');
+  const state = await versionState();
+  await writeFile(
+    path.join(rootDir, '.claude/skills/.env/version-check.json'),
+    JSON.stringify({ ...state, verified: state.decided, installed: state.resolved }),
+  );
+  await writeFile(path.join(rootDir, 'package.json'), JSON.stringify({ workspaces: ['packages/*'] }));
+  await mkdir(path.join(rootDir, 'packages/shared'), { recursive: true });
+  await writeFile(path.join(rootDir, 'packages/shared/package.json'), '{ not json');
+  const result = cli();
+  assert.equal(result.status, 1, result.stdout);
+  assert.match(lastLine(result), /^FAILED align-versions: /);
+  assert.ok((await versionState()).installed, 'kept, so a re-run resumes');
 });
 
 test('alignDecidedVersions stops for a decision while a conflict is undecided', async () => {

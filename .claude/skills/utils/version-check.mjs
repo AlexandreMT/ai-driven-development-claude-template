@@ -329,8 +329,9 @@ export function recordDecisions(state, decisions) {
 
 // The user asked to decide `key` again: its decision is removed, so the conflict is asked again.
 // `installed`: the decided versions are already installed (config-project completed). The table
-// they follow is kept as `installed` until reinstallChangedVersions brings the project in line; a
-// force-latest decision there means the kit wrote legacy-peer-deps=true to .npmrc.
+// they follow is kept as `installed` until alignInstalledProject brings the project in line. A
+// table from before the kit recorded who wrote legacy-peer-deps=true (no `legacyPeerDeps`) with a
+// force-latest decision: config-project wrote the line.
 export function clearDecision(state, key, { installed = false } = {}) {
   if (!state.conflicts.some((conflict) => conflictKey(conflict) === key)) {
     const known = state.conflicts.map(conflictKey).join(', ') || 'none';
@@ -341,7 +342,7 @@ export function clearDecision(state, key, { installed = false } = {}) {
   const next = { ...state, decisions };
   if (installed) {
     next.installed = state.installed ?? state.decided;
-    if (isForced(state)) next.legacyPeerDeps = true;
+    if (isForced(state) && state.legacyPeerDeps === undefined) next.legacyPeerDeps = true;
   }
   return { ...next, decided: decideVersions(next) };
 }
@@ -352,36 +353,49 @@ const isForced = (state) => state.conflicts.some((conflict) => chosenOption(stat
 const LEGACY_PEER_DEPS_LINE = /^\s*legacy-peer-deps\s*=/;
 
 // A force-latest decision keeps a peer conflict on purpose, which plain `npm install` refuses
-// (ERESOLVE). While one is decided, the project root .npmrc has legacy-peer-deps=true, and the
-// version table records the line as the kit's (`legacyPeerDeps`). Once none is, the kit's line
-// is removed (a file left with no line is deleted); other lines, and a line the kit did not
-// write, stay. Writes the table when that changes. Returns 'added', 'removed' or null.
-export async function syncLegacyPeerDeps(rootDir, state) {
+// (ERESOLVE). While one is decided, the project root .npmrc has legacy-peer-deps=true. The table
+// records who wrote the line: `legacyPeerDeps` true when the kit added it, false when it was
+// already there. Once no decision is force-latest, only the kit's line is removed (a file left with
+// no line is deleted); other lines stay. Returns the new .npmrc content (null: delete the file,
+// undefined: unchanged), the change ('added', 'removed' or null) and the table to record.
+function planLegacyPeerDeps(current, state) {
   const forced = isForced(state);
-  if (!forced && !state.legacyPeerDeps) return null;
-  const file = path.join(rootDir, '.npmrc');
-  const current = await fs.readFile(file, 'utf8').catch((error) => {
-    if (error.code === 'ENOENT') return '';
-    throw error;
-  });
-  const lines = current.split(/\r?\n/).filter((line, index, all) => line !== '' || index < all.length - 1);
+  const lines = (current ?? '').split(/\r?\n/).filter((line, index, all) => line !== '' || index < all.length - 1);
   const at = lines.findIndex((line) => LEGACY_PEER_DEPS_LINE.test(line));
-  let change = null;
-  if (forced && !(at !== -1 && lines[at].replace(/\s/g, '') === LEGACY_PEER_DEPS)) {
+  const relaxed = at !== -1 && lines[at].replace(/\s/g, '') === LEGACY_PEER_DEPS;
+  const { legacyPeerDeps: _owned, ...rest } = state;
+  if (forced && !relaxed) {
     if (at === -1) lines.push(LEGACY_PEER_DEPS);
     else lines[at] = LEGACY_PEER_DEPS;
-    await fs.writeFile(file, `${lines.join('\n')}\n`);
-    change = 'added';
-  } else if (!forced && at !== -1 && lines[at].replace(/\s/g, '') === LEGACY_PEER_DEPS) {
-    lines.splice(at, 1);
-    if (lines.some((line) => line.trim() !== '')) await fs.writeFile(file, `${lines.join('\n')}\n`);
-    else await fs.rm(file);
-    change = 'removed';
+    return { content: `${lines.join('\n')}\n`, change: 'added', state: { ...state, legacyPeerDeps: true } };
   }
-  const { legacyPeerDeps: _owned, ...rest } = state;
-  const next = forced ? { ...state, legacyPeerDeps: true } : rest;
-  if (JSON.stringify(next) !== JSON.stringify(state)) await writeVersionCheck(rootDir, next);
-  return change;
+  if (forced) return { change: null, state: state.legacyPeerDeps === undefined ? { ...state, legacyPeerDeps: false } : state };
+  if (state.legacyPeerDeps !== true) return { change: null, state };
+  if (!relaxed) return { change: null, state: rest };
+  lines.splice(at, 1);
+  const content = lines.some((line) => line.trim() !== '') ? `${lines.join('\n')}\n` : null;
+  return { content, change: 'removed', state: rest };
+}
+
+async function readNpmrc(rootDir) {
+  return fs.readFile(path.join(rootDir, '.npmrc'), 'utf8').catch((error) => {
+    if (error.code === 'ENOENT') return null;
+    throw error;
+  });
+}
+
+// Applies planLegacyPeerDeps to the .npmrc file and the recorded table. Returns the change.
+async function applyLegacyPeerDeps(rootDir, state) {
+  const plan = planLegacyPeerDeps(await readNpmrc(rootDir), state);
+  if (plan.content === null) await fs.rm(path.join(rootDir, '.npmrc'), { force: true });
+  else if (plan.content !== undefined) await fs.writeFile(path.join(rootDir, '.npmrc'), plan.content);
+  if (JSON.stringify(plan.state) !== JSON.stringify(state)) await writeVersionCheck(rootDir, plan.state);
+  return { change: plan.change, state: plan.state };
+}
+
+// .npmrc follows the decisions (see planLegacyPeerDeps). Returns 'added', 'removed' or null.
+export async function syncLegacyPeerDeps(rootDir, state) {
+  return (await applyLegacyPeerDeps(rootDir, state)).change;
 }
 
 // `name  version  (latest X)` for every kit package the decided table keeps below its latest release.
@@ -446,33 +460,68 @@ export async function settleVersionCheck({ rootDir, groups = [], view = npmView 
   return state;
 }
 
-// Brings an installed project in line with a changed decided table: each kit package whose decided
-// version differs from the `installed` table is installed again at `name@<decided>` in every
-// workspace that declares it, as the same kind of dependency; a workspace's scaffold package is a
-// fact and stays. `installed` follows each finished package, so an interrupted run resumes, and is
-// removed once the project matches. `run(argv, cwd)` runs a command. Returns the specs installed.
-export async function reinstallChangedVersions({ rootDir, run }) {
+// The range the kit declares for a decided version: `^<version>` at its latest release, the exact
+// version when a decision keeps it below, so an install without the lockfile cannot float it up.
+const decidedRange = (state, name) => (state.decided[name] === state.resolved?.[name] ? `^${state.decided[name]}` : state.decided[name]);
+
+// Brings an installed project in line with its decided table after a decision changed (the table
+// installed is kept as `installed`). Each kit package is written at its decided range into the
+// workspaces where the kit declared it (the check's `targets`), in every dependency group that has
+// it; an entry the scaffold declared stays, in any workspace. .npmrc follows the decisions. When
+// anything changed, the install is laid out again: package-lock.json and every node_modules
+// folder are removed and one `npm install` runs at the root, so npm lays the tree out by the new
+// peers. `relayout` stays recorded until that install succeeded, so an interrupted run resumes.
+// `run(argv, cwd)` runs a command.
+export async function alignInstalledProject({ rootDir, run }) {
   let state = await readVersionCheck(rootDir);
-  if (!state?.installed) return [];
+  const result = { npmrc: null, rewritten: [], relaidOut: false };
+  if (!state) return result;
   const pending = undecidedConflicts(state);
   if (pending.length > 0) throw new Error(`version conflicts are undecided (${pending.map(conflictKey).join(', ')}); decide them first`);
   const workspaces = await projectWorkspaces(rootDir);
-  const specs = [];
-  for (const name of Object.keys(state.decided).filter((candidate) => state.installed[candidate] !== state.decided[candidate])) {
-    const spec = `${name}@${state.decided[name]}`;
+
+  if (state.installed) {
+    const manifests = [];
+    const rewritten = new Set();
     for (const { workspace, pkg } of workspaces) {
-      if (name in (state.scaffold?.[workspace] ?? {})) continue;
-      const dev = name in (pkg.devDependencies ?? {});
-      if (!dev && !(name in (pkg.dependencies ?? {}))) continue;
-      await run(['npm', 'install', ...(dev ? ['-D'] : []), spec], path.join(rootDir, workspace));
+      let changed = false;
+      for (const name of state.targets?.[workspace] ?? []) {
+        if (!state.decided[name]) continue;
+        const range = decidedRange(state, name);
+        for (const group of ['dependencies', 'devDependencies']) {
+          if (pkg[group]?.[name] === undefined || pkg[group][name] === range) continue;
+          pkg[group][name] = range;
+          changed = true;
+          rewritten.add(`${name}@${range}`);
+        }
+      }
+      if (changed) manifests.push({ workspace, pkg });
     }
-    specs.push(spec);
-    state = { ...state, installed: { ...state.installed, [name]: state.decided[name] } };
+    const npmrcPlan = planLegacyPeerDeps(await readNpmrc(rootDir), state);
+    if (manifests.length > 0 || npmrcPlan.change) {
+      state = { ...state, relayout: true };
+      await writeVersionCheck(rootDir, state);
+    }
+    for (const { workspace, pkg } of manifests) {
+      await fs.writeFile(path.join(rootDir, workspace, 'package.json'), `${JSON.stringify(pkg, null, 2)}\n`);
+    }
+    const npmrc = await applyLegacyPeerDeps(rootDir, state);
+    const { installed: _done, ...rest } = npmrc.state;
+    state = rest;
     await writeVersionCheck(rootDir, state);
+    result.npmrc = npmrc.change;
+    result.rewritten = [...rewritten];
   }
-  const { installed: _done, ...rest } = state;
-  await writeVersionCheck(rootDir, rest);
-  return specs;
+
+  if (state.relayout) {
+    await fs.rm(path.join(rootDir, 'package-lock.json'), { force: true });
+    for (const { workspace } of workspaces) await fs.rm(path.join(rootDir, workspace, 'node_modules'), { recursive: true, force: true });
+    await run(['npm', 'install'], rootDir);
+    const { relayout: _done, ...rest } = state;
+    await writeVersionCheck(rootDir, rest);
+    result.relaidOut = true;
+  }
+  return result;
 }
 
 async function readJsonIfExists(file) {

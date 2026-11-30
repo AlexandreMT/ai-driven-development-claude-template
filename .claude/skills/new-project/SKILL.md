@@ -45,7 +45,7 @@ The answers are merged over the stored answers and saved before any step runs. A
 | Exit | Last line | Action |
 |---|---|---|
 | 0 | `DONE` | Go to step 4. |
-| 1 | `FAILED <stepId>: <message>` | Show the failing step and the message, then stop. Fixing the cause and re-running `/new-project` resumes at that step. For `FAILED verify` after a `force-latest` decision, see step 2a. |
+| 1 | `FAILED <stepId>: <message>` | Show the failing step and the message, then stop. Fixing the cause and re-running `/new-project` resumes at that step. For `FAILED verify` after a `force-latest` decision, see step 2a. `FAILED align-versions` means bringing the project in line with a changed decision failed (step 2a); re-running resumes it. |
 | 2 | `MISSING <fields>` or `INVALID <message>` | Ask only the missing or invalid answers, write them to the answers file, then re-run. After `--version-decision` or `--redecide`, see step 2a. |
 | 1 | `ERROR <message>` | Internal failure unrelated to the answers (for example an unreadable file). Show the message and stop; do not ask the user about answers. |
 | 3 | `AGENT_STEP <stepId>` | Do the step (step 3), then re-run. |
@@ -75,7 +75,7 @@ Only when the user asks to change a recorded decision, clear it, so the conflict
 node .claude/skills/new-project/scripts/bootstrap.mjs --redecide "<key>"
 ```
 
-That works until the `verify` step has completed. It ends with `DECISION config-project` (exit 4): ask about the conflict again as above and record the answer with `--version-decision`. When `config-project` had already completed, the bootstrap then brings the project in line before it continues: it re-checks the changed versions (a new `DECISION` can follow), installs every package whose decided version changed again in each workspace that declares it, keeps `legacy-peer-deps=true` in `.npmrc` only while some decision is `force-latest`, and resumes at the first step that has not completed (`verify` runs again). After `verify` completed, `--redecide` ends with `INVALID <key> cannot be decided again: verify completed, ...` (exit 2).
+That works until the `verify` step has completed. It ends with `DECISION config-project` (exit 4): ask about the conflict again as above and record the answer with `--version-decision`. When `config-project` had already completed, the bootstrap then brings the project in line before it continues: it re-checks the changed versions (a new `DECISION` can follow), writes the decided versions into the `package.json` files where the kit declared them, keeps `legacy-peer-deps=true` in `.npmrc` only while some decision is `force-latest` (a line the user wrote stays), and, when anything changed, removes `package-lock.json` and every `node_modules` folder and runs one `npm install` at the root. Then it resumes at the first step that has not completed (`verify` runs again). A failure there ends with `FAILED align-versions: <message>`; re-running resumes it. After `verify` completed, `--redecide` ends with `INVALID <key> cannot be decided again: verify completed, ...` (exit 2).
 
 When the bootstrap ends with `FAILED verify` (or `FAILED config-project`) and `decisions` in `.claude/skills/.env/version-check.json` holds a `force-latest`, tell the user that this choice keeps a peer conflict and is the likely cause, and offer to decide that conflict again. Run `--redecide` only on the user's answer, never on your own.
 
