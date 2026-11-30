@@ -53,7 +53,7 @@ export function buildSteps(answers) {
       : { id: 'config-theme', kind: 'script', commands: [['node', `${skills('config-theme')}/scripts/apply-theme.mjs`, '--theme', DEFAULT_THEME]] };
 
   return [
-    { id: 'config-project', kind: 'script', commands: [['node', `${skills('config-project')}/scripts/project-init.mjs`, '--skip-global-nest']] },
+    { id: 'config-project', kind: 'script', commands: [['node', `${skills('config-project')}/scripts/project-init.mjs`]] },
     { id: 'config-shared-package', kind: 'script', commands: [['node', `${skills('config-shared-package')}/scripts/apply.mjs`]] },
     { id: 'config-prisma', kind: 'script', commands: [['node', `${skills('config-prisma')}/scripts/init-prisma-backend.js`, '--apply', '--install']] },
     { id: 'config-shared-backend', kind: 'script', commands: [['node', `${skills('config-shared-backend')}/scripts/apply.js`]] },

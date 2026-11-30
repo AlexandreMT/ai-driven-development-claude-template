@@ -29,7 +29,7 @@ Defaults come from `skills.config.json`:
    - when `.git` already exists at the root, the scaffold runs with `--no-git`
 3. Before creating the custom apps, remove the default Turbo projects (`apps/docs`, `apps/web` and `packages/ui`) when they are detected as the untouched template.
 4. Create `<frontendAppPath>` with `npx create-next-app@latest <frontendName> --yes --use-npm --src-dir --disable-git --skip-install` only if the Next.js app does not exist yet.
-5. Create `<backendAppPath>` with `nest new <backendName> --skip-git --skip-install --package-manager npm` (fallback `npx @nestjs/cli@latest`) only if the NestJS app does not exist yet.
+5. Create `<backendAppPath>` with `npx --yes @nestjs/cli@latest new <backendName> --skip-git --skip-install --package-manager npm --type cjs --no-observe --skip-skills --no-interactive` only if the NestJS app does not exist yet. A globally installed `nest` is never used: it can be an older major. `--type cjs` keeps the backend CommonJS and tested with Jest, which the kit's backend skills expect.
    Both scaffolders run in a temp folder; the finished app is moved into place in one rename (through a staging folder next to it across file systems). An interrupted scaffolder leaves no partial app.
 6. Ensure every workspace project (`apps/*`, `modules/*`, `packages/*`) is named with the namespace:
    - frontend: `<namespace>/<frontendName>`

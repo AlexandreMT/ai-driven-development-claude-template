@@ -6,6 +6,7 @@ import path from 'node:path';
 import { afterEach, beforeEach, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { PROJECT_GITIGNORE_LINES, withGitignoreLines } from '../scripts/project-gitignore.mjs';
+import { withWorkspaceJestScripts } from '../scripts/backend-scripts.mjs';
 import { PROJECT_PRETTIERIGNORE_LINES } from '../scripts/project-prettierignore.mjs';
 import { scaffoldIntoPlace } from '../scripts/scaffold-into-place.mjs';
 import { patchTurboTasks } from '../scripts/turbo-tasks.mjs';
@@ -109,4 +110,23 @@ test('project-init reads the stored namespace, never a guessed one, and logs in 
   assert.match(source, /syncLegacyPeerDeps\(rootDir, versions\)/);
   // A decided version kept below its latest release is saved exact.
   assert.match(source, /decidedInstallArgs\(rootDir, \[depName\]\)/);
+});
+
+test('the NestJS 12 Jest scripts run the hoisted jest with their node flags in NODE_OPTIONS', () => {
+  const scripts = withWorkspaceJestScripts({
+    test: 'node --experimental-vm-modules ./node_modules/jest/bin/jest.js',
+    'test:e2e': 'node --experimental-vm-modules ./node_modules/jest/bin/jest.js --config ./test/jest-e2e.json',
+    'test:debug':
+      'node --inspect-brk --experimental-vm-modules -r tsconfig-paths/register -r ts-node/register node_modules/.bin/jest --runInBand',
+    build: 'nest build',
+    legacy: 'jest --watch',
+  });
+  assert.deepEqual(scripts, {
+    test: "NODE_OPTIONS='--experimental-vm-modules' jest",
+    'test:e2e': "NODE_OPTIONS='--experimental-vm-modules' jest --config ./test/jest-e2e.json",
+    'test:debug': "NODE_OPTIONS='--inspect-brk --experimental-vm-modules' jest --runInBand",
+    build: 'nest build',
+    legacy: 'jest --watch',
+  });
+  assert.deepEqual(withWorkspaceJestScripts(scripts), scripts);
 });

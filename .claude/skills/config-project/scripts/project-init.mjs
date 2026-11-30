@@ -3,7 +3,7 @@
 import { promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { execFileSync, spawn } from 'node:child_process';
+import { execFileSync } from 'node:child_process';
 import { loadSkillConfig } from '../../utils/resolve-skill-config.mjs';
 import { requireProjectAnswer } from '../../utils/project-answers.mjs';
 import { packageManagerField } from './package-manager-field.mjs';
@@ -24,6 +24,7 @@ import {
   VERSION_CHECK_PATH,
   versionTable,
 } from '../../utils/version-check.mjs';
+import { withWorkspaceJestScripts } from './backend-scripts.mjs';
 import { BACKEND_PACKAGES, ROOT_DEV_PACKAGES } from './project-dependencies.mjs';
 import { PROJECT_GITIGNORE_LINES, withGitignoreLines } from './project-gitignore.mjs';
 import { PROJECT_PRETTIERIGNORE_LINES } from './project-prettierignore.mjs';
@@ -44,14 +45,13 @@ const DEFAULT_PRETTIER_CONFIG = {
 
 function usage() {
   console.log(`Usage:
-  node project-init.mjs [--frontend-path apps/frontend] [--backend-path apps/backend] [--frontend-port 3000] [--backend-port 4000] [--skip-global-nest]
+  node project-init.mjs [--frontend-path apps/frontend] [--backend-path apps/backend] [--frontend-port 3000] [--backend-port 4000]
 
 Examples:
   node project-init.mjs
   node project-init.mjs --frontend-path apps/frontend --backend-path apps/api
   node project-init.mjs --frontend-path apps/frontend --backend-path services/backend
-  node project-init.mjs --frontend-port 3100 --backend-port 4100
-  node project-init.mjs --skip-global-nest`);
+  node project-init.mjs --frontend-port 3100 --backend-port 4100`);
 }
 
 function normalizeRelativeDir(value, fieldName) {
@@ -118,7 +118,6 @@ function parseArgs(argv, defaults) {
   let backendPort = defaults.backendPort;
   let frontendApiUrlEnvVar = defaults.frontendApiUrlEnvVar;
   let backendPortEnvVar = defaults.backendPortEnvVar;
-  let skipGlobalNest = false;
 
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
@@ -126,11 +125,6 @@ function parseArgs(argv, defaults) {
     if (arg === '--help' || arg === '-h') {
       usage();
       process.exit(0);
-    }
-
-    if (arg === '--skip-global-nest') {
-      skipGlobalNest = true;
-      continue;
     }
 
     if (arg === '--frontend-path') {
@@ -212,7 +206,6 @@ function parseArgs(argv, defaults) {
     backendPort,
     frontendApiUrlEnvVar,
     backendPortEnvVar,
-    skipGlobalNest,
   };
 }
 
@@ -224,17 +217,6 @@ function runCommand(cmd, args, cwd) {
   return activeRunOps.runCommand(cmd, args, cwd);
 }
 
-
-function commandExists(cmd, args = ['--version']) {
-  return new Promise((resolve) => {
-    const child = spawn(cmd, args, {
-      stdio: 'ignore',
-      shell: process.platform === 'win32',
-    });
-    child.on('error', () => resolve(false));
-    child.on('exit', (code) => resolve(code === 0));
-  });
-}
 
 async function readJson(filePath) {
   const raw = await fs.readFile(filePath, 'utf8');
@@ -738,7 +720,7 @@ async function ensureFrontendApp({ rootDir, frontendPath, frontendName, frontend
   return true;
 }
 
-async function ensureBackendApp({ rootDir, backendPath, backendName, backendParentDir, skipGlobalNest }) {
+async function ensureBackendApp({ rootDir, backendPath, backendName, backendParentDir }) {
   const backendDir = path.join(rootDir, backendPath);
   const backendExists = await pathExists(backendDir);
   const isNestApp = backendExists && (await isNestAppDirectory(backendDir));
@@ -751,35 +733,37 @@ async function ensureBackendApp({ rootDir, backendPath, backendName, backendPare
     throw new Error(`Backend directory already exists and is not a NestJS app: ${backendPath}. Refusing to overwrite.`);
   }
 
-  if (!skipGlobalNest) {
-    const hasNest = await commandExists('nest');
-    if (!hasNest) {
-      console.log('Installing @nestjs/cli globally...');
-      await runCommand('npm', ['install', '-g', '@nestjs/cli@latest'], rootDir);
-    }
-  }
-
-  const nestCreateArgs = (leaf) => ['new', leaf, '--skip-git', '--skip-install', '--package-manager', 'npm'];
-
-  const hasNestCli = await commandExists('nest');
   if (!activeRunOps) {
     throw new Error('Run operations are not initialized.');
   }
   await activeRunOps.ensureDir(backendParentDir, {
     note: 'backend directory preparation',
   });
-  // Scaffolded in a temp folder and moved into place when done; the root install follows.
-  console.log(`Creating NestJS app with ${hasNestCli ? 'nest CLI' : 'npx'}: ${backendName}`);
+  // Always the latest CLI through npx: a globally installed `nest` can be an older major.
+  // The kit's backend skills are CommonJS and tested with Jest (--type cjs); the template's
+  // optional observability service and agent skills are left out; nothing prompts.
+  console.log(`Creating NestJS app with npx @nestjs/cli@latest: ${backendName}`);
   await scaffoldIntoPlace({
     targetDir: backendDir,
-    scaffold: (tempParent, leaf) =>
-      hasNestCli
-        ? runCommand('nest', nestCreateArgs(leaf), tempParent)
-        : runCommand('npx', ['--yes', '@nestjs/cli@latest', ...nestCreateArgs(leaf)], tempParent),
+    scaffold: (tempParent, leaf) => runCommand('npx', ['--yes', '@nestjs/cli@latest', ...nestNewArgs(leaf)], tempParent),
   });
 
   return true;
 }
+
+export const nestNewArgs = (leaf) => [
+  'new',
+  leaf,
+  '--skip-git',
+  '--skip-install',
+  '--package-manager',
+  'npm',
+  '--type',
+  'cjs',
+  '--no-observe',
+  '--skip-skills',
+  '--no-interactive',
+];
 
 function escapeRegExp(input) {
   return input.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -890,7 +874,7 @@ async function patchBackendPackageJson({ rootDir, backendPath }) {
   const pkg = await readJson(packagePath);
   const original = JSON.stringify(pkg);
 
-  pkg.scripts = pkg.scripts ?? {};
+  pkg.scripts = withWorkspaceJestScripts(pkg.scripts);
   if (!pkg.scripts.dev) {
     pkg.scripts.dev = pkg.scripts['start:dev'] ?? 'nest start --watch';
   }
@@ -1193,7 +1177,6 @@ async function main() {
       backendPort,
       frontendApiUrlEnvVar,
       backendPortEnvVar,
-      skipGlobalNest,
     } = parseArgs(process.argv.slice(2), skillConfig.defaults);
 
     const scope = await requireProjectAnswer(rootDir, 'namespace');
@@ -1266,7 +1249,6 @@ async function main() {
       backendPath,
       backendName,
       backendParentDir,
-      skipGlobalNest,
     });
     console.log(
       backendCreated ? `Backend app created at ${backendPath}.` : `Backend app already exists at ${backendPath}.`,

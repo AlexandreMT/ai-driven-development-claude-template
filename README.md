@@ -11,7 +11,7 @@ The kit pins no versions: every framework, library and image is the latest stabl
 
 ## Prerequisites
 
-- The current Node.js LTS (22.18 or newer), and npm
+- Node.js 24 LTS (24.15 or newer), and npm: the NestJS 12 CLI needs 24.15+, and Jest needs 24.9+ to load the ESM-only NestJS 12 packages from a CommonJS backend
 - Docker, running (Postgres runs in a container, and the bootstrap reads the newest Postgres image)
 - Network access (the bootstrap runs create-turbo, create-next-app, the Nest CLI and npm installs)
 
