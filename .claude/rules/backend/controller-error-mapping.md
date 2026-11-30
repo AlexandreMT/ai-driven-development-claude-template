@@ -79,4 +79,4 @@ async create(@Body() body: SaveProjectBody) {
 
 ## Reference (example paths)
 
-- `apps/backend/src/modules/project/project.controller.ts`
+- `apps/backend/src/modules/project/controller/project.controller.ts`

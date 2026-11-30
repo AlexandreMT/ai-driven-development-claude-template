@@ -5,533 +5,88 @@ description: Use when you or an implementation agent hit a gap or a repeated mis
 
 # Create Rule
 
-Guide for creating effective `.claude/rules` files with contrastive examples that improve agent accuracy.
-
 ## Overview
 
-**Core principle:** Effective rules use contrastive examples (Incorrect vs Correct) to eliminate ambiguity.
+A rule is a small file in `.claude/rules/` that Claude Code loads into every session, or, with `paths`, whenever a matching file is read. It fixes one behavior with a contrastive pair: the Incorrect code an agent really produces, and the Correct code next to it. Rules are constraints; a multi-step procedure belongs in a skill, and broad project context in `CLAUDE.md`.
 
-**REQUIRED BACKGROUND:** Rules are behavioral guardrails that load into every session (or whenever matching files are read) and shape how agents behave across all tasks. Skills load on-demand. If guidance is task-specific, create a skill instead.
+| | Rule (`.claude/rules/`) | Skill (`.claude/skills/`) | `CLAUDE.md` |
+|---|---|---|---|
+| Loads | Every session, or on matching `paths` | When triggered | Every session |
+| Holds | One convention, Incorrect vs Correct | A workflow and its scripts | Project overview |
+| Size | 50–200 words plus two code blocks | As needed | Short |
 
-## About Rules
+## When to Create One
 
-Rules are modular, always-loaded instructions placed in `.claude/rules/` that enforce consistent behavior. They act as "standing orders" — every agent session inherits them automatically.
+Create a rule when an agent did X and should have done Y, the right and wrong forms can be shown in code, and the convention applies beyond the current task. Do not create one for a one-off instruction, a procedure, or anything a script or test can enforce (fix the script instead).
 
-### What Rules Provide
+## File Shape
 
-1. **Behavioral constraints** — What to do and what NOT to do
-2. **Code standards** — Formatting, patterns, architecture decisions
-3. **Quality gates** — Conditions that must be met before proceeding
-4. **Domain conventions** — Project-specific terminology and practices
-
-### Rules vs Skills vs CLAUDE.md
-
-| Aspect | Rules (`.claude/rules/`) | Skills (`skills/`) | CLAUDE.md |
-|--------|--------------------------|---------------------|-----------|
-| **Loading** | Every session (or path-scoped) | On-demand when triggered | Every session |
-| **Purpose** | Behavioral constraints | Procedural knowledge | Project overview |
-| **Scope** | Narrow, focused topics | Complete workflows | Broad project context |
-| **Size** | Small (50-200 words each) | Medium (200-2000 words) | Medium (project summary) |
-| **Format** | Contrastive examples | Step-by-step guides | Key-value / bullet points |
-
-## When to Create a Rule
-
-**Create when:**
-
-- A behavior must apply to ALL agent sessions, not just specific tasks
-- Agents repeatedly make the same mistake despite corrections
-- A convention has clear right/wrong patterns (contrastive examples possible)
-- Path-specific guidance is needed for certain file types
-
-**Do NOT create for:**
-
-- Task-specific workflows (use a skill instead)
-- One-time instructions (put in the prompt)
-- Broad project context (put in CLAUDE.md)
-- Guidance that requires multi-step procedures (use a skill)
-
-## Rule Types
-
-### Global Rules (no `paths` frontmatter)
-
-Load every session. Use for universal constraints.
-
-```markdown
-# Error Handling
-
-All error handlers must log the error before rethrowing.
-Never silently swallow exceptions.
-```
-
-### Path-Scoped Rules (`paths` frontmatter)
-
-Load only when agent works with matching files. Use for file-type-specific guidance.
-
-```markdown
+````markdown
 ---
-paths:
-  - "src/api/**/*.ts"
+title: Short Rule Name Stating the Convention
+impact: HIGH                    # CRITICAL | HIGH | MEDIUM | LOW
+paths:                          # leave out only for rules that apply to every file
+  - "modules/*/src/**/use-case/*.use-case.ts"
 ---
 
-# API Development Rules
+# Short Rule Name Stating the Convention
 
-All API endpoints must include input validation.
-Use the standard error response format.
-```
-
-### Priority Rules (evaluator/judge guidance)
-
-Explicit high-level rules that set evaluation priorities.
-
-```markdown
-# Evaluation Priorities
-
-Prioritize correctness over style.
-Do not reward hallucinated detail.
-Penalize confident wrong answers more than uncertain correct ones.
-```
-
-## Rule Structure: The Contrastive Pattern
-
-Every rule MUST follow the Description-Incorrect-Correct template. This structure eliminates ambiguity by showing both what NOT to do and what TO do.
-
-### Required Sections
-
-```markdown
----
-title: Short Rule Name
-impact: MEDIUM                  # CRITICAL | HIGH | MEDIUM | LOW (see Step 7.4)
-paths:                          # Optional, but use it whenever the rule applies to specific files
-  - "src/**/*.ts"
----
-
-# Rule Name
-
-[1-2 sentence description of what the rule enforces and WHY it matters.]
+What the rule requires and why it matters, in 1–3 sentences.
 
 ## Incorrect
 
-[Description of what is wrong with this pattern.]
+One line on what is wrong.
 
-\`\`\`language
-// Anti-pattern code or behavior example
-\`\`\`
+```ts
+// the code an agent really writes
+```
 
 ## Correct
 
-[Description of why this pattern is better.]
+One line on what changed.
 
-\`\`\`language
-// Recommended code or behavior example
-\`\`\`
-
-## Reference
-
-[Optional: links to documentation, papers, or related rules.]
+```ts
+// the same code, fixed
 ```
 
-### Why Contrastive Examples Work
+## Reference (example paths)
 
-Research shows that rules with both positive and negative examples are significantly more discriminative than rules with only positive guidance. The Incorrect/Correct pairing:
+- `modules/<module>/src/...`
+````
 
-1. **Eliminates ambiguity** — the agent sees the exact boundary between acceptable and unacceptable
-2. **Prevents rationalization** — harder to argue "this is close enough" when the wrong pattern is explicitly shown
-3. **Enables self-correction** — agents can compare their output against both patterns
+Claude Code reads only `paths`; `title` and `impact` are this project's convention for reviewers. `impact`: CRITICAL for data loss or security holes, HIGH for broken behavior, MEDIUM for quality and maintainability, LOW for style.
 
-## Writing Effective Rules
+Good examples in this repository: `.claude/rules/domain/use-case-small-steps.md`, `.claude/rules/naming.md`.
 
-### Rule Description Principles
+## Writing the Pair
 
-Explicit, high-level guidance:
+- **Incorrect** is the mistake you observed, or what an agent writes when the rule is absent, never contrived or broken code. Take it from the session that triggered the rule.
+- **Correct** is the same code with the minimal change. If the fix also changes unrelated code, the reader cannot see which part is the lesson.
+- **Description**: when the mistake is the *shape* of the output (a long method, a missing decorator, a file in the wrong folder), state the shape the code must have as a recipe ("`execute` calls one private method per step"). A bare "don't do X" invites "X, except here". For a rule agents know but skip under pressure, add the reason the shortcut breaks.
+- One concept per file. Code blocks under ~20 lines each.
 
-| Principle | Example |
-|-----------|---------|
-| **Prioritize correctness over style** | "A functionally correct but ugly solution is better than an elegant but broken one" |
-| **Do not reward hallucinated detail** | "Extra information not grounded in the codebase should be penalized, not rewarded" |
-| **Penalize confident errors** | "A confidently stated wrong answer is worse than an uncertain correct one" |
-| **Be specific, not vague** | "Functions must not exceed 50 lines" not "Keep functions short" |
-| **State the WHY** | "Use early returns to reduce nesting — deeply nested code increases cognitive load" |
+## Templates in the Kit
 
-### Incorrect Examples: What to Show
+When the repository is the starter kit itself (it has `scripts/kit-hygiene.test.mjs`), rules are templates that `/new-project` renders into each project:
 
-The Incorrect section must show a pattern the agent would **plausibly produce**. Abstract or contrived bad examples provide no value.
+- Write the shared kernel's package as `__NAMESPACE__/shared`, never a concrete `@name/shared`.
+- Wrap text that depends on the auth answer in `<!-- if:auth=jwt -->` … `<!-- endif -->` and `<!-- if:auth=none -->` … `<!-- endif -->`. A rule that assumes a logged-in user needs a `none` variant, or the whole file is jwt-only (like `backend/controller-auth.md`, which `/new-project` deletes for `none`; register a new jwt-only file in `new-project/scripts/render-project-files.mjs`).
+- Example paths name the generated layout (`apps/backend/src/modules/<module>/controller/...`), and the scaffolds in `.claude/skills/` must already follow the rule: a template that contradicts a rule teaches the opposite. Fix the template, or change the rule, in the same change.
 
-**Effective Incorrect examples:**
+In a generated project, write concrete names and only the variant that project uses.
 
-- Show the most common mistake agents make for this scenario
-- Include the rationalization an agent might use ("this is simpler")
-- Mirror real code patterns found in the codebase
+## Process
 
-**Ineffective Incorrect examples:**
-
-- Obviously broken code no agent would produce
-- Syntax errors (agents already avoid these)
-- Patterns unrelated to the rule's concern
-
-### Correct Examples: What to Show
-
-The Correct section must show the minimal change needed to fix the Incorrect pattern. Large rewrites obscure the actual lesson.
-
-**Effective Correct examples:**
-
-- Show the same scenario as Incorrect, fixed
-- Highlight the specific change that matters
-- Include a brief comment explaining WHY this is better
-
-**Ineffective Correct examples:**
-
-- Completely different code from the Incorrect example
-- Over-engineered solutions that add unnecessary complexity
-- Patterns that require additional context not shown
-
-### Token Efficiency
-
-Rules load every session. Every token counts.
-
-- **Target:** 50-200 words per rule file (excluding code examples)
-- **One rule per file** — do not bundle unrelated constraints
-- **Use path scoping** to avoid loading irrelevant rules
-- **Code examples:** Keep under 20 lines each (Incorrect and Correct)
-
-## Directory Structure
-
-```
-.claude/
-├── CLAUDE.md                    # Project overview (broad; may also live at the repo root)
-└── rules/
-    ├── code-style.md            # Global: code formatting rules
-    ├── error-handling.md        # Global: error handling patterns
-    ├── testing.md               # Global: testing conventions
-    ├── security.md              # Global: security requirements
-    ├── evaluation-priorities.md # Global: judge/evaluator priorities
-    ├── frontend/
-    │   ├── components.md        # Path-scoped: React component rules
-    │   └── state-management.md  # Path-scoped: state management rules
-    └── backend/
-        ├── api-design.md        # Path-scoped: API patterns
-        └── database.md          # Path-scoped: database conventions
-```
-
-**Naming conventions:**
-
-- Use lowercase with hyphens: `error-handling.md`, not `ErrorHandling.md`
-- Name by the concern, not the solution: `error-handling.md`, not `try-catch-patterns.md`
-- One topic per file for modularity
-- Use subdirectories to group related rules by domain
-
-## Rule Creation Process
-
-Follow these steps in order, skipping only when a step is clearly not applicable.
-
-### Step 1: Identify the Behavioral Gap
-
-Before writing any rule, identify the specific agent behavior that needs correction. This understanding can come from:
-
-- **Observed failures** — the agent repeatedly makes a specific mistake
-- **Codebase analysis** — the project has conventions not obvious from code alone
-- **Evaluation findings** — a judge/meta-judge identified a quality gap
-- **User feedback** — explicit correction of agent behavior
-
-Document the gap as a concrete statement: "The agent does X, but should do Y."
-
-Conclude this step when there is a clear, specific behavior to correct.
-
-### Step 2: Determine Rule Scope
-
-Decide whether this rule should be:
-
-1. **Global** (no `paths` frontmatter) — applies to all work in the project
-2. **Path-scoped** (`paths` frontmatter with glob patterns) — applies only when working with matching files
-3. **User-level** (`~/.claude/rules/`) — applies across all projects for personal preferences
-
-**Decision guide:**
-
-```
-Is this project-specific?
-  No  → User-level rule (~/.claude/rules/)
-  Yes → Is it relevant to ALL files?
-    Yes → Global rule (.claude/rules/rule-name.md)
-    No  → Path-scoped rule (.claude/rules/rule-name.md with paths: frontmatter)
-```
-
-### Step 3: Write Contrastive Examples
-
-This is the most critical step. Write the Incorrect and Correct examples BEFORE writing the description.
-
-1. **Start with the Incorrect pattern** — write the exact code or behavior the agent produces that needs correction
-2. **Write the Correct pattern** — show the minimal fix that addresses the issue
-3. **Verify contrast is clear** — the difference between Incorrect and Correct must be obvious and focused on exactly one concept
-
-**Quality check for contrastive examples:**
-
-| Check | Pass Criteria |
-|-------|---------------|
-| Plausibility | Would an agent actually produce the Incorrect pattern? |
-| Minimality | Does the Correct pattern change only what is necessary? |
-| Clarity | Can a reader identify the difference in under 5 seconds? |
-| Specificity | Does each example demonstrate exactly one concept? |
-| Groundedness | Are the examples drawn from real codebase patterns? |
-
-### Step 4: Write the Rule Description
-
-Now write the 1-2 sentence description that connects the contrastive examples. The description must:
-
-- State WHAT the rule enforces
-- State WHY it matters (the impact or consequence)
-- Use imperative form ("Use early returns" not "You should use early returns")
-
-### Step 5: Assemble the Rule File
-
-Create the rule file following the structure template:
-
-1. Add YAML frontmatter with `title`, `impact`, and optionally `paths`
-2. Write the heading and description
-3. Add the Incorrect section with description and code
-4. Add the Correct section with description and code
-5. Optionally add a Reference section with links
-
-Place the file in `.claude/rules/` with a descriptive filename.
-
-### Step 6: Validate the Rule
-
-Before finishing, verify:
-
-1. **File location** — rule exists at `.claude/rules/<rule-name>.md`
-2. **Frontmatter** — contains at minimum `title` and `impact`
-3. **Contrastive examples** — both Incorrect and Correct sections present with code blocks
-4. **Token budget** — description is 50-200 words (excluding code)
-5. **Path scoping** — if `paths` is set, glob patterns match intended files
-6. **No overlap** — rule does not duplicate guidance in CLAUDE.md or other rules
-
-### Step 7: Iterate Based on Feedback or Observations
-
-After a rule is written, apply a Decompose → Filter → Reweight refinement cycle before finalizing:
-
-#### 7.1 Decompose Check
-
-Consider splitting complex rules into multiple focused rules.
-
-For each rule you wrote, ask yourself: "Is this rule trying to cover more than one concept?"
-- If YES, split it into multiple focused rules, each addressing exactly one concept
-- If the Incorrect example shows multiple distinct anti-patterns, create separate rules for each
-
-#### 7.2 Misalignment Filter
-For each rule you wrote, ask yourself: "Could this rule penalize acceptable variations or reward behaviors the prompt does not ask for?"
-- If YES, narrow the scope or rewrite the contrastive examples
-- Verify: would an agent actually produce the Incorrect pattern? (If not, the rule is contrived)
-
-#### 7.3 Redundancy Filter
-Check all existing `.claude/rules/` files for overlap:
-- If a rule already covers the same concept, **update the existing rule** instead and delete the duplicate you just created
-- If two rules substantially overlap (enforcing the same behavioral boundary), merge them
-- Use: `ls -R .claude/rules/` and `grep -r "relevant-keyword"` to find potential overlaps
-
-#### 7.4 Impact Reweight
-Assign or reassign the `impact` frontmatter field based on:
-- **CRITICAL**: Anti-pattern causes data loss, security vulnerabilities, or system failures
-- **HIGH**: Anti-pattern causes broken functionality, incorrect behavior, or hard-to-debug issues
-- **MEDIUM**: Anti-pattern degrades quality, readability, or maintainability
-- **LOW**: Anti-pattern is a minor style or convention issue
-
-#### 7.5 Iterate Based on Feedback
-
-After the refinement cycle, ask the user for feedback on the rule.
-- If the user approves it, stop.
-- If not, update the rule to close the gaps and ask again.
-
-Iterate until the user approves the rule.
-
-## Complete Rule Example
-
-```markdown
----
-title: Use Early Returns to Reduce Nesting
-impact: MEDIUM
-paths:
-  - "**/*.ts"
----
-
-# Use Early Returns to Reduce Nesting
-
-Handle error conditions and edge cases at the top of functions using early returns. Deeply nested code increases cognitive load and makes logic harder to follow.
-
-## Incorrect
-
-Guard clauses are buried inside nested conditionals, making the happy path hard to find.
-
-\`\`\`typescript
-function processOrder(order: Order) {
-  if (order) {
-    if (order.items.length > 0) {
-      if (order.status === 'pending') {
-        // actual logic buried 3 levels deep
-        const total = calculateTotal(order.items)
-        return submitOrder(order, total)
-      } else {
-        throw new Error('Order not pending')
-      }
-    } else {
-      throw new Error('No items')
-    }
-  } else {
-    throw new Error('No order')
-  }
-}
-\`\`\`
-
-## Correct
-
-Error conditions are handled first with early returns, keeping the happy path at the top level.
-
-\`\`\`typescript
-function processOrder(order: Order) {
-  if (!order)
-    throw new Error('No order')
-  if (order.items.length === 0)
-    throw new Error('No items')
-  if (order.status !== 'pending')
-    throw new Error('Order not pending')
-
-  const total = calculateTotal(order.items)
-  return submitOrder(order, total)
-}
-\`\`\`
-
-## Reference
-
-- [Flattening Arrow Code](https://blog.codinghorror.com/flattening-arrow-code/)
-```
-
-## Complete Path-Scoped Rule Example
-
-```markdown
----
-title: API Endpoints Must Validate Input
-impact: HIGH
-paths:
-  - "src/api/**/*.ts"
-  - "src/routes/**/*.ts"
----
-
-# API Endpoints Must Validate Input
-
-Every API endpoint must validate request input before processing. Unvalidated input leads to runtime errors, security vulnerabilities, and data corruption.
-
-## Incorrect
-
-The handler trusts the request body without validation, allowing malformed data through.
-
-\`\`\`typescript
-export async function POST(req: Request) {
-  const body = await req.json()
-  const user = await db.users.create({
-    email: body.email,
-    name: body.name,
-  })
-  return Response.json(user)
-}
-\`\`\`
-
-## Correct
-
-Input is validated with a schema before use. Invalid requests receive a 400 response.
-
-\`\`\`typescript
-import { z } from 'zod'
-
-const CreateUserSchema = z.object({
-  email: z.string().email(),
-  name: z.string().min(1).max(100),
-})
-
-export async function POST(req: Request) {
-  const parsed = CreateUserSchema.safeParse(await req.json())
-  if (!parsed.success) {
-    return Response.json({ error: parsed.error.flatten() }, { status: 400 })
-  }
-  const user = await db.users.create(parsed.data)
-  return Response.json(user)
-}
-\`\`\`
-```
-
-## Anti-Patterns
-
-### Vague Rules Without Examples
-
-```markdown
-# Bad: No contrastive examples, too vague
-Keep functions short and readable.
-Use meaningful variable names.
-```
-
-**Why bad:** No concrete boundary. "Short" means different things to different agents. No Incorrect/Correct to calibrate behavior.
-
-### Rules That Should Be Skills
-
-```markdown
-# Bad: Multi-step procedure in a rule
-When deploying to production:
-1. Run all tests
-2. Check coverage thresholds
-3. Build the project
-4. Run integration tests
-5. Deploy to staging first
-...
-```
-
-**Why bad:** Rules should be constraints, not workflows. This belongs in a skill.
-
-### Duplicate Rules
-
-```markdown
-# Bad: Same guidance in two places
-# .claude/rules/formatting.md says "use 2-space indent"
-# CLAUDE.md also says "use 2-space indent"
-```
-
-**Why bad:** When guidance conflicts, the agent cannot determine which takes precedence. Keep each piece of guidance in exactly one location.
-
-### Overly Broad Path Scoping
-
-```markdown
----
-paths:
-  - "**/*"
----
-```
-
-**Why bad:** Equivalent to a global rule but with the overhead of path matching. Remove the `paths` field entirely for global rules.
-
-## Rule Creation Checklist
-
-- [ ] Behavioral gap identified with concrete "does X, should do Y" statement
-- [ ] Rule type determined: global, path-scoped, or user-level
-- [ ] Contrastive examples written: Incorrect shows plausible agent mistake
-- [ ] Contrastive examples written: Correct shows minimal fix
-- [ ] Description states WHAT the rule enforces and WHY
-- [ ] Frontmatter includes `title` and `impact`
-- [ ] Token budget: 50-200 words (excluding code examples)
-- [ ] One topic per rule file
-- [ ] No overlap with CLAUDE.md or other rule files
-- [ ] Path scoping uses correct glob patterns (if applicable)
-- [ ] File placed in `.claude/rules/` with descriptive hyphenated name
-
-## The Bottom Line
-
-**Effective rules show, they do not just tell.** The Incorrect/Correct contrastive pattern eliminates ambiguity that prose descriptions leave open. When an agent can see both what to avoid and what to produce, compliance improves dramatically.
-
-Every rule should answer three questions:
-1. **What** behavior does this enforce?
-2. **Why** does it matter?
-3. **How** does right differ from wrong? (shown through contrastive examples)
-
+1. **State the gap**: "The agent does X; it should do Y", with the code that showed it.
+2. **Check for overlap**: `ls -R .claude/rules` and grep the topic. If a rule already covers it, update that rule instead of adding a second one.
+3. **Pick the scope**: the narrowest `paths` globs that match the files where the mistake happens (brace expansion works: `src/**/*.{ts,tsx}`). A personal preference across projects goes to `~/.claude/rules/`.
+4. **Write the pair first**, then the title and description.
+5. **Check it**: one concept, a plausible Incorrect, a minimal Correct, description within budget, globs that match the intended files, no conflict with `CLAUDE.md` or another rule's examples (examples in other rules must not show the pattern this rule forbids).
+6. **Approval**: when a user is in the conversation, show the rule and iterate until they approve it. When you run as a subagent with no user to ask, stop after step 5 and report the rule's path and the gap it closes to the agent that dispatched you.
 
 ## How Claude Code Loads Rules
 
-- Every `.md` file under `.claude/rules/` is discovered recursively, so subfolders such as `domain/`, `backend/` and `frontend/` are fine.
-- Rules without `paths` load at launch with the same priority as `CLAUDE.md`.
-- Rules with `paths` load only when Claude reads a file matching one of the globs (brace expansion works: `src/**/*.{ts,tsx}`).
-- User-level rules in `~/.claude/rules/` apply to every project and load before project rules, so project rules win.
+- Every `.md` file under `.claude/rules/` is found recursively; subfolders (`domain/`, `backend/`, `frontend/`) are only for grouping.
+- Rules without `paths` load at launch with the same priority as `CLAUDE.md`; rules with `paths` load when Claude reads a matching file.
+- User-level rules in `~/.claude/rules/` load before project rules, so project rules win.
 - `.claude/rules/` follows symlinks, so a shared rule set can be linked into several projects.
-- Claude Code only interprets `paths`. `title` and `impact` are this project's convention for humans and reviewers.

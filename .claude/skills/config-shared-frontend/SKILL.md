@@ -1,6 +1,6 @@
 ---
 name: config-shared-frontend
-description: Use when setting up or rebuilding the Next.js frontend shared layer (`src/shared/`: UI components, AdminShell, form validator, error-message helpers, language switcher), the root layout and the base routes (landing page, `(public)/join`, `(private)/dashboard` with the single navigation menu) in a frontend app of the monorepo.
+description: Use when setting up or rebuilding the Next.js frontend shared layer (`src/shared/`: UI components, AdminShell, form validator, error-message helpers, language switcher), the root layout and the base routes (landing page, `(public)/join`, `(private)/dashboard` with the single navigation menu) in a frontend app of the monorepo. A new project gets it from `/new-project`.
 ---
 
 # Config Shared Frontend

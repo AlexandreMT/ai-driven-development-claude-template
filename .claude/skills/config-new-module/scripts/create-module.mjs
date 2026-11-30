@@ -9,6 +9,7 @@ import { createSkillRunLogger } from '../../utils/skill-run-log.mjs';
 import { createSkillRunOps } from '../../utils/skill-run-ops.mjs';
 import { moduleTestDependencies } from './module-test-dependencies.mjs';
 import { projectRange } from '../../utils/version-check.mjs';
+import { renderBackendModuleFiles } from './backend-module.mjs';
 import { addNavigationEntry, renderDashboardComponent, resolveMenuIcon, writeNavigationMessages } from './navigation.mjs';
 
 let activeRunOps = null;
@@ -282,6 +283,7 @@ async function main() {
     }
 
     const scope = await requireProjectAnswer(rootDir, 'namespace');
+    const auth = await requireProjectAnswer(rootDir, 'auth');
     logger.step(`Namespace resolved: ${scope}.`);
 
     const packageName = `${scope}/${moduleName}`;
@@ -300,9 +302,6 @@ async function main() {
     }
     const tsConfigExtendsPath = toPosixPath(path.relative(targetDir, tsConfigBasePath));
     const moduleClassName = toPascalCase(moduleName);
-    const backendControllerClassName = `${moduleClassName}Controller`;
-    const backendPrismaClassName = `${moduleClassName}Prisma`;
-    const backendModuleClassName = `${moduleClassName}Module`;
     const frontendDashboardComponentName = `${moduleClassName}DashboardComponent`;
     const frontendDashboardComponentFileName = `${moduleName}-dashboard.component.tsx`;
     const frontendDashboardPageName = 'DashboardPage';
@@ -370,7 +369,7 @@ async function main() {
         declaration: true,
       },
       include: ['src'],
-      exclude: ['dist', 'build', 'node_modules'],
+      exclude: ['dist', 'build', 'node_modules', 'src/**/__tests__'],
     };
 
     const jestConfig = `import type { Config } from "jest";
@@ -378,7 +377,7 @@ async function main() {
 const config: Config = {
 \tverbose: true,
 \tpreset: "ts-jest",
-\ttestMatch: ["**/test/**/*.test.ts"],
+\ttestMatch: ["**/__tests__/unit/**/*.test.ts"],
 };
 
 export default config;
@@ -389,51 +388,13 @@ export default config;
 }
 `;
 
-    const indexTest = `import { getModuleName } from "../src";
+    const indexTest = `import { getModuleName } from "../..";
 
 describe("getModuleName", () => {
   it("returns module name", () => {
     expect(getModuleName()).toBe("${moduleName}");
   });
 });
-`;
-    const backendControllerTs = `import { Controller, Get } from '@nestjs/common';
-
-@Controller('${moduleName}')
-export class ${backendControllerClassName} {
-  @Get()
-  getExample() {
-    return {
-      module: '${moduleName}',
-      message: '${moduleName} endpoint is working',
-    };
-  }
-}
-`;
-    const backendPrismaTs = `import { Injectable } from '@nestjs/common';
-import { PrismaService } from '../../db/prisma.service';
-
-@Injectable()
-export class ${backendPrismaClassName} {
-  constructor(private readonly prisma: PrismaService) {}
-
-  get client() {
-    return this.prisma.client;
-  }
-}
-`;
-    const backendModuleTs = `import { Module } from '@nestjs/common';
-import { DbModule } from '../../db/db.module';
-import { ${backendControllerClassName} } from './${moduleName}.controller';
-import { ${backendPrismaClassName} } from './${moduleName}.prisma';
-
-@Module({
-  imports: [DbModule],
-  controllers: [${backendControllerClassName}],
-  providers: [${backendPrismaClassName}],
-  exports: [${backendPrismaClassName}],
-})
-export class ${backendModuleClassName} {}
 `;
     const backendPrismaModel = `// Prisma models for module: ${moduleName}
 // Add concrete models for this module below.
@@ -450,10 +411,6 @@ export function ${frontendDashboardPageName}() {
     // generate a per-module `layout.tsx`. The module entry is registered in
     // `NAVIGATION_SECTIONS` via ensureFrontendNavigationMenuEntry.
     const frontendModuleIndexPath = path.join(frontendModuleDir, 'index.ts');
-    const backendPrismaPath = path.join(backendModuleDir, `${moduleName}.prisma.ts`);
-    const backendControllerPath = path.join(backendModuleDir, `${moduleName}.controller.ts`);
-    const backendModulePath = path.join(backendModuleDir, `${moduleName}.module.ts`);
-    const backendModuleIndexPath = path.join(backendModuleDir, 'index.ts');
     const frontendDashboardComponentPath = path.join(
       frontendModuleDir,
       'components',
@@ -473,13 +430,11 @@ export default function Page() {
 export * from "./data";
 export * from "./pages/dashboard.page";
 `;
-    const backendModuleIndexTs = `export * from "./${moduleName}.module";
-`;
 
     await activeRunOps.ensureDir(path.join(targetDir, 'src'), {
       note: 'package base structure',
     });
-    await activeRunOps.ensureDir(path.join(targetDir, 'test'), {
+    await activeRunOps.ensureDir(path.join(targetDir, 'src', '__tests__', 'unit'), {
       note: 'package base structure',
     });
 
@@ -491,20 +446,18 @@ export * from "./pages/dashboard.page";
     logger.step(`created file: ${path.join(targetDir, 'jest.config.ts')}`);
     await writeFile(path.join(targetDir, 'src', 'index.ts'), indexTs);
     logger.step(`created file: ${path.join(targetDir, 'src', 'index.ts')}`);
-    await writeFile(path.join(targetDir, 'test', 'index.test.ts'), indexTest);
-    logger.step(`created file: ${path.join(targetDir, 'test', 'index.test.ts')}`);
+    await writeFile(path.join(targetDir, 'src', '__tests__', 'unit', 'index.test.ts'), indexTest);
+    logger.step(`created file: ${path.join(targetDir, 'src', '__tests__', 'unit', 'index.test.ts')}`);
 
     logger.step(`Base structure created in ${targetDir}.`);
     logger.step(`Shared dependency configured: ${sharedDependency}.`);
 
-    await writeFile(backendControllerPath, backendControllerTs);
-    logger.step(`created file: ${backendControllerPath}`);
-    await writeFile(backendPrismaPath, backendPrismaTs);
-    logger.step(`created file: ${backendPrismaPath}`);
-    await writeFile(backendModulePath, backendModuleTs);
-    logger.step(`created file: ${backendModulePath}`);
-    await writeFile(backendModuleIndexPath, backendModuleIndexTs);
-    logger.step(`created file: ${backendModuleIndexPath}`);
+    for (const [relativePath, content] of Object.entries(renderBackendModuleFiles({ moduleName, auth }))) {
+      const target = path.join(backendModuleDir, relativePath);
+      await fs.mkdir(path.dirname(target), { recursive: true });
+      await writeFile(target, content);
+      logger.step(`created file: ${target}`);
+    }
     await writeFile(backendPrismaModelPath, backendPrismaModel);
     logger.step(`created file: ${backendPrismaModelPath}`);
     await ensureBackendModuleImportedInAppModule({

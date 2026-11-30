@@ -1,6 +1,6 @@
 ---
 name: config-shared-backend
-description: Use when setting up or rebuilding the NestJS backend shared layer in `apps/backend/src/shared/` — global exception filter and, when the project answered `auth: jwt`, JWT/Passport auth (strategy, global guard, `@Public()`, `@CurrentUser()`) and request/payload types.
+description: Use when rebuilding or repairing the NestJS backend shared layer in `apps/backend/src/shared/` — global exception filter, the Swagger document at `/docs` and, when the project answered `auth: jwt`, JWT/Passport auth (strategy, global guard, `@Public()`, `@CurrentUser()`) and request/payload types. A new project gets it from `/new-project`.
 ---
 
 # Config Shared Backend
@@ -13,6 +13,7 @@ Always:
 
 - A global exception filter (`ApiExceptionFilter`) that maps `ValidationError` from the shared kernel, `HttpException` and unexpected errors to one response shape
 - A global `SharedModule` (loads `ConfigModule`), registered in `AppModule`; the filter is registered in `main.ts`
+- Swagger: `main.ts` builds the OpenAPI document and serves the UI at `/docs` (with the bearer scheme when `auth: jwt`). `ApiErrorResponse` is a class with `@ApiProperty`, so controllers name it as the `type` of their error responses (`.claude/rules/backend/controller-swagger-docs.md`)
 
 Only with `auth: jwt`:
 
@@ -38,12 +39,12 @@ Before changing any of these files by hand, read `references/mandatory-readings.
 
 ## What the Script Does
 
-1. Reads `auth` and `namespace` from `skills.config.json`; if either is missing it stops with `<field> is not set in .claude/skills/.env/skills.config.json; run /new-project` before changing anything. The app and package paths come from the skill config (`backendAppPath`, `sharedModulePath`).
-2. Installs missing backend dependencies: `@nestjs/config` always; with `jwt` also `@nestjs/jwt`, `@nestjs/passport`, `passport`, `passport-jwt` and dev `@types/passport-jwt`. With `none` no passport or jwt package is installed.
+1. Reads `auth`, `namespace` and `displayName` from `skills.config.json`; if one is missing it stops with `<field> is not set in .claude/skills/.env/skills.config.json; run /new-project` before changing anything. The app and package paths come from the skill config (`backendAppPath`, `sharedModulePath`).
+2. Installs missing backend dependencies: `@nestjs/config` and `@nestjs/swagger` always; with `jwt` also `@nestjs/jwt`, `@nestjs/passport`, `passport`, `passport-jwt` and dev `@types/passport-jwt`. With `none` no passport or jwt package is installed.
 3. Runs `npm run build --workspace <namespace>/shared` so the backend can resolve the kernel types (skipped with a warning when the package is missing).
 4. Copies the files of the chosen variant into `<backendAppPath>/src/shared/` (`{{SHARED_PACKAGE}}` becomes `<namespace>/shared`): `jwt` copies `auth/`, `decorators/`, `errors/`, `types/` and `shared.module.jwt.ts` as `shared.module.ts`; `none` copies `errors/` and `shared.module.none.ts` as `shared.module.ts`.
-5. Patches `app.module.ts` (imports `SharedModule`) and `main.ts` (`app.useGlobalFilters(new ApiExceptionFilter())` before `app.listen`). Both patches are idempotent and skipped with a warning when the file is missing.
-6. With `jwt`, writes `<backendAppPath>/test/app.e2e-spec.ts` from `assets/apps/backend/test/app.e2e-spec.jwt.ts`: the NestJS template's sample expects `GET /` to answer 200 without a token, which the global guard refuses. The new spec checks 401 without a token and with an invalid one, and 200 with a token signed by the app's `JwtService` (so it uses the app's `JWT_SECRET`). It replaces only the untouched template sample; a spec the project changed is kept unless `--force`. Like the app, `npm run test:e2e` needs `JWT_SECRET` in `<backendAppPath>/.env` and Postgres running.
+5. Patches `app.module.ts` (imports `SharedModule`) and `main.ts` (`app.useGlobalFilters(new ApiExceptionFilter())`, then the Swagger setup with the project's `displayName` as title, both before `app.listen`). The patches are idempotent and skipped with a warning when the file is missing.
+6. With `jwt`, writes `<backendAppPath>/src/__tests__/e2e/app.e2e-spec.ts` from `assets/apps/backend/src/__tests__/e2e/app.e2e-spec.jwt.ts`: the NestJS template's sample expects `GET /` to answer 200 without a token, which the global guard refuses. The new spec checks 401 without a token and with an invalid one, and 200 with a token signed by the app's `JwtService` (so it uses the app's `JWT_SECRET`). It replaces only the untouched template sample; a spec the project changed is kept unless `--force`. Like the app, `npm run test:e2e` needs `JWT_SECRET` in `<backendAppPath>/.env` and Postgres running.
 
 Afterwards, run `npm run format` at the repository root.
 
@@ -63,7 +64,7 @@ apps/backend/src/shared/
     index.ts
   errors/
     api-exception.filter.ts       ← ApiExceptionFilter
-    api-error-response.type.ts    ← ApiErrorResponse { statusCode, error, message, details?, path?, timestamp }
+    api-error.response.ts         ← class ApiErrorResponse { statusCode, error, message, details?, path?, timestamp } (Swagger schema)
     index.ts
   types/                          ← jwt only
     jwt-payload.type.ts           ← JwtPayload { sub, name, email, iat?, exp? }

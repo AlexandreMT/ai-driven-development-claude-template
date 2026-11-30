@@ -16,12 +16,15 @@ Generate a new module deterministically in three areas of the monorepo:
 - `tsconfig.json`
 - `jest.config.ts`
 - `src/index.ts`
-- `test/index.test.ts`
+- `src/__tests__/unit/index.test.ts`
 
 ### Backend
 
-- `<module-name>.controller.ts`
-- `<module-name>.prisma.ts`
+- `controller/<module-name>.controller.ts`
+- `controller/<module-name>.response.ts`
+- `controller/__tests__/unit/<module-name>.controller.spec.ts`
+- `controller/__tests__/e2e/<module-name>.controller.e2e-spec.ts`
+- `provider/<module-name>.prisma.ts`
 - `<module-name>.module.ts`
 - `index.ts` (re-exports the module)
 - `<ModuleName>Module` registered in `<backendAppPath>/src/app.module.ts`
@@ -57,11 +60,12 @@ Generate a new module deterministically in three areas of the monorepo:
 ## Source Rules
 
 - `src/index.ts` exports a minimal module API (`getModuleName`).
-- `test/index.test.ts` tests that minimal API.
+- `src/__tests__/unit/index.test.ts` tests that minimal API. `jest.config.ts` matches `**/__tests__/unit/**/*.test.ts`, and `tsconfig.json` excludes `src/**/__tests__`, so tests never reach `dist`.
 
 ## Backend Rules
 
-- The controller exposes an example `GET /<module-name>` endpoint.
+- The controller exposes an example `GET /<module-name>` endpoint documented for Swagger: `@ApiTags`, `@ApiOperation({ summary })`, `@ApiOkResponse({ type: <ModuleName>ExampleResponse })`, `@ApiInternalServerErrorResponse({ type: ApiErrorResponse })`, and with `auth: jwt` `@ApiBearerAuth()` and `@ApiUnauthorizedResponse`.
+- The controller's unit spec calls it directly; the e2e spec boots `AppModule` and calls the route (with `jwt`: 401 without a token, 200 with one signed by the app's `JwtService`).
 - `<module-name>.prisma.ts` wraps access to `PrismaService`.
 - The module declares the controller in `@Module`, imports `DbModule`, and registers/exports the module Prisma provider.
 - `<module-name>.model.prisma` exists as a placeholder for the module's models.

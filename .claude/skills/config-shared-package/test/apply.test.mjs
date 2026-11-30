@@ -39,7 +39,7 @@ test('copies the kernel with the project package name', async () => {
   assert.equal(pkg.name, '@acme/shared');
   assert.ok(r.created.includes('packages/shared/src/dto/authenticated-user.dto.ts'));
   assert.deepEqual(
-    (await readdir(join(rootDir, 'packages/shared/src/vo'))).filter((f) => f !== 'index.ts').sort(),
+    (await readdir(join(rootDir, 'packages/shared/src/vo'))).filter((f) => f !== 'index.ts' && f !== '__tests__').sort(),
     [...EXPECTED_VOS].sort(),
   );
   const barrel = await readFile(join(rootDir, 'packages/shared/src/vo/index.ts'), 'utf8');

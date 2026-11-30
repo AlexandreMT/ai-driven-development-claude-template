@@ -1,7 +1,7 @@
 import { ArgumentsHost, Catch, ExceptionFilter, HttpException, HttpStatus } from '@nestjs/common';
 import { Request, Response } from 'express';
 import { ValidationError } from '{{SHARED_PACKAGE}}';
-import { ApiErrorResponse } from './api-error-response.type';
+import { ApiErrorResponse } from './api-error.response';
 
 @Catch()
 export class ApiExceptionFilter implements ExceptionFilter {

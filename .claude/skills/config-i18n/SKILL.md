@@ -1,6 +1,6 @@
 ---
 name: config-i18n
-description: Use when setting up next-intl message files and locale handling in the frontend (no locale in the URL), or when adding a language to a project that is already in use (`--add <locale>`).
+description: Use when adding a language to a project that is already in use (`--add <locale>`), or re-applying the next-intl message files and locale handling in the frontend (no locale in the URL). A new project gets them from `/new-project`.
 ---
 
 # Config I18n

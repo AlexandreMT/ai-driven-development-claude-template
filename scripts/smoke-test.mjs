@@ -28,7 +28,7 @@ const DEV_PORTS = [3000, 4000];
 // the project still installs, builds and passes its tests.
 const LIFE_OF_PROJECT = [
   ['node', '.claude/skills/config-new-module/scripts/create-module.mjs', 'projects'],
-  ['node', '.claude/skills/module-aggregate/scripts/create-aggregate.js', '--module', 'projects', '--aggregate', 'task', '--mode', 'crud'],
+  ['node', '.claude/skills/module-aggregate/scripts/create-aggregate.mjs', '--module', 'projects', '--aggregate', 'task', '--mode', 'crud'],
   ['npm', 'install'],
   ['npm', 'run', 'build'],
   ['npm', 'test'],
@@ -38,6 +38,7 @@ const DEV_CHECKS = [
   { url: 'http://localhost:3000/', ok: (status) => status === 200, expected: 'HTTP 200' },
   { url: 'http://localhost:3000/dashboard', ok: (status) => status === 200, expected: 'HTTP 200' },
   { url: 'http://localhost:4000/', ok: (status) => status < 500, expected: 'status < 500' },
+  { url: 'http://localhost:4000/docs', ok: (status) => status === 200, expected: 'HTTP 200 (Swagger UI)' },
 ];
 
 class CheckFailed extends Error {
@@ -222,7 +223,7 @@ async function checkLifeOfProject(projectDir) {
     const { code } = await run(command, args, { cwd: projectDir });
     if (code !== 0) throw new CheckFailed('life-of-project', `${command} ${args.join(' ')} exited with code ${code}`);
   }
-  for (const file of ['modules/projects/src/task/model/task.entity.ts', 'modules/projects/test/task/create-task.use-case.test.ts']) {
+  for (const file of ['modules/projects/src/task/model/task.entity.ts', 'modules/projects/src/task/use-case/__tests__/unit/create-task.use-case.test.ts', 'apps/backend/src/modules/projects/controller/projects.controller.ts']) {
     if (!existsSync(path.join(projectDir, file))) throw new CheckFailed('life-of-project', `${file} is missing`);
   }
 }

@@ -1,6 +1,6 @@
 ---
 name: config-prisma
-description: Use when setting up or re-bootstrapping Prisma in the NestJS backend (`apps/backend`), adding a module's own `*.model.prisma` file, or fixing the database infrastructure (Docker Compose Postgres, `prisma.config.ts`, seed entrypoint, `DbModule`/`PrismaService`).
+description: Use when adding a module's own `*.model.prisma` file, re-bootstrapping Prisma in the NestJS backend (`apps/backend`), or fixing the database infrastructure (Docker Compose Postgres, `prisma.config.ts`, seed entrypoint, `DbModule`/`PrismaService`). A new project gets Prisma from `/new-project`.
 ---
 
 # Config Prisma
@@ -29,11 +29,14 @@ The generated `PrismaService` implements `TransactionManager` and exposes `runIn
    ```
 
 4. Start the database: `npm --workspace apps/backend run db:start`
-5. Full local database cycle after schema changes:
+5. After a schema change, create the migration and regenerate the client (from the repository root):
 
    ```bash
-   npx prisma migrate reset && npx prisma migrate dev && npx prisma generate && npx prisma db seed
+   npm --workspace apps/backend run prisma:migrate:dev -- --name <what-changed>
+   npm --workspace apps/backend run prisma:generate
    ```
+
+   `prisma migrate reset` drops the local database and every row in it. Run it only when the user asks for a reset, after saying the data will be lost, and from `apps/backend` (where `prisma.config.ts` is): `cd apps/backend && npx prisma migrate reset`.
 
 ## What the Script Guarantees
 

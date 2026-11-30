@@ -9,7 +9,7 @@ description: Use when starting a new project from the starter kit, or resuming a
 
 Bootstraps a TurboRepo monorepo (Next.js frontend + NestJS backend + shared kernel) from the starter kit. It asks four questions, stores the answers in `.claude/skills/.env/skills.config.json`, then runs the setup steps one by one through `scripts/bootstrap.mjs`. Finished steps are recorded in `.claude/skills/.env/bootstrap-state.json`, so an interrupted run resumes where it stopped.
 
-The scaffolders (create-turbo, create-next-app, the Nest CLI, each at `@latest`) publish a set that works together, so what they install is never questioned. Right after they run, and before the kit installs anything, `config-project` records their packages as the project's scaffold. It then resolves every package the kit adds to its latest stable release and checks `peerDependencies` both ways inside each workspace: kit against kit, kit against scaffold, and scaffold against kit. The result goes to `.claude/skills/.env/version-check.json`. A conflict stops the bootstrap and the user decides; a decision can only move a kit package. After the decisions, the versions they changed are checked again, until nothing is left to decide. Every install then uses exactly the decided versions; a version saved in `package.json` is exact when the decided version is below its latest stable release, and `^<version>` when it is the latest. The table is kept, so a resumed run installs what the user approved instead of newer releases. It is also committed with the project: skills that add a package later take the range the project already declares, then this table.
+Every package the kit adds takes its latest stable release, checked against what the scaffolders installed and against each other. A conflict stops the bootstrap until the user decides (step 2a); the decided versions are kept in `.claude/skills/.env/version-check.json` and committed with the project (details: `.claude/skills/config-project/references/bootstrap-contract.md`, step 7).
 
 Not meant to be re-run on a project that is already in use.
 
@@ -95,7 +95,7 @@ On exit 0, report what was created (read `.log/skills.log`), the lines printed r
 - The versions kept below their latest release (the table), if any.
 - The Postgres host port (`Postgres host port: <port>`). The bootstrap picks 5432, or the next free port when 5432 is taken, and writes it to `apps/backend/docker-compose.yml` and `DATABASE_URL`.
 - When the output has `WARNING .mcp.json exists`, warn the user: the file can hold tokens, `.gitignore` keeps it out of git, and it must never be force-added.
-- `npm run dev` needs Docker running (Postgres).
+- `npm run dev` needs Docker running (Postgres). The API's Swagger page is at `http://localhost:<backend port>/docs`.
 - Edit `NAVIGATION_SECTIONS` to shape the dashboard menu.
 - Use `/config-new-module` to add the first module.
 

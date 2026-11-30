@@ -24,7 +24,7 @@ import {
   VERSION_CHECK_PATH,
   versionTable,
 } from '../../utils/version-check.mjs';
-import { withWorkspaceJestScripts } from './backend-scripts.mjs';
+import { applyBackendTestLayout, withUnitTestLayout, withWorkspaceJestScripts } from './backend-scripts.mjs';
 import { BACKEND_PACKAGES, ROOT_DEV_PACKAGES } from './project-dependencies.mjs';
 import { PROJECT_GITIGNORE_LINES, withGitignoreLines } from './project-gitignore.mjs';
 import { PROJECT_PRETTIERIGNORE_LINES } from './project-prettierignore.mjs';
@@ -886,10 +886,12 @@ async function patchBackendPackageJson({ rootDir, backendPath }) {
   if (!pkg.scripts.dev) {
     pkg.scripts.dev = pkg.scripts['start:dev'] ?? 'nest start --watch';
   }
+  pkg.jest = withUnitTestLayout(pkg.jest);
+  const moved = await applyBackendTestLayout(path.join(rootDir, backendPath));
 
   const next = JSON.stringify(pkg);
   if (next === original) {
-    return { updated: false, skipped: false };
+    return { updated: moved.length > 0, skipped: false };
   }
 
   await writeJson(packagePath, pkg);

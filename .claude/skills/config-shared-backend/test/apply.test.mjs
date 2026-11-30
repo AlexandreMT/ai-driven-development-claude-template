@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import apply from '../scripts/apply.js';
 
-const { ensureDependencies, isTemplateE2eSpec, planSharedBackendAssets, requiredBackendDependencies, writeE2eSpec } = apply;
+const { ensureDependencies, isTemplateE2eSpec, planSharedBackendAssets, requiredBackendDependencies, withSwaggerSetup, writeE2eSpec } = apply;
 const skillDir = join(dirname(fileURLToPath(import.meta.url)), '..');
 const scriptPath = join(skillDir, 'scripts', 'apply.js');
 const readAsset = (name) => readFile(join(skillDir, 'assets', 'apps', 'backend', 'src', 'shared', name), 'utf8');
@@ -14,7 +14,7 @@ const readAsset = (name) => readFile(join(skillDir, 'assets', 'apps', 'backend',
 test('none copies only the error layer and a plain module', () => {
   const to = planSharedBackendAssets('none').map((a) => a.to).sort();
   assert.deepEqual(to, [
-    'errors/api-error-response.type.ts',
+    'errors/api-error.response.ts',
     'errors/api-exception.filter.ts',
     'errors/index.ts',
     'shared.module.ts',
@@ -30,12 +30,12 @@ test('jwt copies auth, decorators, types and the jwt module', () => {
 });
 
 test('none needs no passport or jwt dependency', () => {
-  assert.deepEqual(requiredBackendDependencies('none'), ['@nestjs/config']);
+  assert.deepEqual(requiredBackendDependencies('none'), ['@nestjs/config', '@nestjs/swagger']);
 });
 
 test('jwt needs the passport stack', () => {
   assert.deepEqual(requiredBackendDependencies('jwt'), [
-    '@nestjs/config', '@nestjs/jwt', '@nestjs/passport', 'passport', 'passport-jwt',
+    '@nestjs/config', '@nestjs/swagger', '@nestjs/jwt', '@nestjs/passport', 'passport', 'passport-jwt',
   ]);
 });
 
@@ -72,6 +72,7 @@ async function backendFixture(pkg, decided) {
 
 const DECIDED = {
   '@nestjs/config': '4.0.4',
+  '@nestjs/swagger': '11.2.0',
   '@nestjs/jwt': '11.0.2',
   '@nestjs/passport': '11.0.5',
   passport: '0.7.0',
@@ -85,7 +86,7 @@ test('missing packages are installed at their decided version', async () => {
     const calls = [];
     await ensureDependencies({ rootDir, backendAppPath: 'apps/backend', auth: 'jwt', run: async (argv) => calls.push(argv.join(' ')) });
     assert.deepEqual(calls, [
-      'npm install --workspace @acme/backend @nestjs/config@4.0.4 @nestjs/passport@11.0.5 passport-jwt@4.0.1',
+      'npm install --workspace @acme/backend @nestjs/config@4.0.4 @nestjs/swagger@11.2.0 @nestjs/passport@11.0.5 passport-jwt@4.0.1',
       'npm install --workspace @acme/backend --save-exact @nestjs/jwt@11.0.2',
       'npm install --save-dev --workspace @acme/backend @types/passport-jwt@4.0.1',
     ]);
@@ -142,7 +143,7 @@ const NEST_SAMPLE_E2E = `it('/ (GET)', () => {
 test('with jwt, the template e2e sample is replaced by a spec that sends a JWT', async () => {
   const rootDir = await mkdtemp(join(os.tmpdir(), 'shared-backend-e2e-'));
   try {
-    const spec = join(rootDir, 'apps/backend/test/app.e2e-spec.ts');
+    const spec = join(rootDir, 'apps/backend/src/__tests__/e2e/app.e2e-spec.ts');
     await mkdir(dirname(spec), { recursive: true });
     await writeFile(spec, NEST_SAMPLE_E2E);
     const ctx = { rootDir, backendAppPath: 'apps/backend', force: false };
@@ -169,10 +170,37 @@ test('with jwt, the template e2e sample is replaced by a spec that sends a JWT',
 });
 
 test('the jwt e2e spec imports only files the jwt variant copies', async () => {
-  const spec = await readFile(join(skillDir, 'assets', 'apps', 'backend', 'test', 'app.e2e-spec.jwt.ts'), 'utf8');
-  const local = [...spec.matchAll(/from '\.\/\.\.\/src\/shared\/([^']+)'/g)].map((m) => `${m[1]}.ts`);
+  const spec = await readFile(join(skillDir, 'assets', 'apps', 'backend', 'src', '__tests__', 'e2e', 'app.e2e-spec.jwt.ts'), 'utf8');
+  const local = [...spec.matchAll(/from '\.\.\/\.\.\/shared\/([^']+)'/g)].map((m) => `${m[1]}.ts`);
   const copied = planSharedBackendAssets('jwt').map((entry) => entry.to);
   assert.ok(local.length > 0);
   for (const file of local) assert.ok(copied.includes(file), `${file} is copied with jwt`);
   assert.ok(isTemplateE2eSpec(NEST_SAMPLE_E2E));
+});
+
+const NEST_MAIN = `import { NestFactory } from '@nestjs/core';
+import { AppModule } from './app.module';
+
+async function bootstrap() {
+  const app = await NestFactory.create(AppModule);
+  app.useGlobalFilters(new ApiExceptionFilter());
+  await app.listen(process.env.PORT ?? 4000);
+}
+bootstrap();
+`;
+
+test('main.ts serves Swagger at /docs before listen, with the bearer scheme only for jwt', () => {
+  const jwt = withSwaggerSetup(NEST_MAIN, { auth: 'jwt', title: 'Acme' });
+  assert.match(jwt, /^import \{ DocumentBuilder, SwaggerModule \} from '@nestjs\/swagger';$/m);
+  assert.match(jwt, /new DocumentBuilder\(\)\.setTitle\("Acme API"\)\.addBearerAuth\(\)\.build\(\);/);
+  assert.ok(jwt.indexOf("SwaggerModule.setup('docs', app") < jwt.indexOf('await app.listen('));
+  assert.equal(withSwaggerSetup(jwt, { auth: 'jwt', title: 'Acme' }), jwt, 'a re-run changes nothing');
+  assert.doesNotMatch(withSwaggerSetup(NEST_MAIN, { auth: 'none', title: 'Acme' }), /addBearerAuth/);
+});
+
+test('the error body is a Swagger class the controllers can name as type', async () => {
+  const source = await readAsset('errors/api-error.response.ts');
+  assert.match(source, /export class ApiErrorResponse/);
+  assert.match(source, /@ApiProperty\(\{ type: \[String\]/);
+  assert.match(await readAsset('errors/api-exception.filter.ts'), /from '\.\/api-error\.response'/);
 });

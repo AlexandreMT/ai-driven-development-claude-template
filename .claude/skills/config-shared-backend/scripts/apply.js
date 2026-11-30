@@ -18,7 +18,7 @@ const { execFileSync, execSync } = require('child_process')
 const LOG = '[config-shared-backend]'
 const ASSETS_SHARED_DIR = path.resolve(__dirname, '..', 'assets', 'apps', 'backend', 'src', 'shared')
 
-const ERROR_ASSETS = ['errors/api-exception.filter.ts', 'errors/api-error-response.type.ts', 'errors/index.ts']
+const ERROR_ASSETS = ['errors/api-exception.filter.ts', 'errors/api-error.response.ts', 'errors/index.ts']
 const JWT_ASSETS = [
   'auth/jwt.strategy.ts',
   'auth/jwt.guard.ts',
@@ -60,8 +60,8 @@ function toEntry(item) {
 function requiredBackendDependencies(auth) {
   assertAuth(auth)
   return auth === 'jwt'
-    ? ['@nestjs/config', '@nestjs/jwt', '@nestjs/passport', 'passport', 'passport-jwt']
-    : ['@nestjs/config']
+    ? ['@nestjs/config', '@nestjs/swagger', '@nestjs/jwt', '@nestjs/passport', 'passport', 'passport-jwt']
+    : ['@nestjs/config', '@nestjs/swagger']
 }
 
 function requiredBackendDevDependencies(auth) {
@@ -171,7 +171,8 @@ function patchAppModule(ctx) {
 
 // ─── e2e spec ─────────────────────────────────────────────────────────────────
 
-const E2E_SPEC_ASSET = path.resolve(__dirname, '..', 'assets', 'apps', 'backend', 'test', 'app.e2e-spec.jwt.ts')
+const E2E_SPEC_ASSET = path.resolve(__dirname, '..', 'assets', 'apps', 'backend', 'src', '__tests__', 'e2e', 'app.e2e-spec.jwt.ts')
+const E2E_SPEC_PATH = ['src', '__tests__', 'e2e', 'app.e2e-spec.ts']
 
 /** True for the NestJS template's sample e2e spec: it expects GET / to answer 200 with no token. */
 function isTemplateE2eSpec(content) {
@@ -185,8 +186,8 @@ function isTemplateE2eSpec(content) {
  */
 function writeE2eSpec(ctx, auth) {
   if (auth !== 'jwt') return
-  const dest = path.join(ctx.rootDir, ctx.backendAppPath, 'test', 'app.e2e-spec.ts')
-  const label = path.posix.join(ctx.backendAppPath, 'test', 'app.e2e-spec.ts')
+  const dest = path.join(ctx.rootDir, ctx.backendAppPath, ...E2E_SPEC_PATH)
+  const label = path.posix.join(ctx.backendAppPath, ...E2E_SPEC_PATH)
   const content = fs.readFileSync(E2E_SPEC_ASSET, 'utf8')
   const current = fs.existsSync(dest) ? fs.readFileSync(dest, 'utf8') : null
   if (current === content) {
@@ -233,6 +234,50 @@ function patchMainTs(ctx) {
   }
 }
 
+// ─── Swagger (idempotent) ─────────────────────────────────────────────────────
+
+/**
+ * Adds the Swagger document and UI at /docs to main.ts, before `await app.listen(`. With jwt the
+ * document declares the bearer scheme, so the UI's Authorize button sends the token. Controllers
+ * document their routes (.claude/rules/backend/controller-swagger-docs.md).
+ */
+function withSwaggerSetup(content, { auth, title }) {
+  if (content.includes('SwaggerModule.setup(')) return content
+  const importLine = `import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';`
+  let next = content.includes(importLine) ? content : content.replace(/^(import .+;\n)(?!import)/m, (match) => `${match}${importLine}\n`)
+  const bearer = auth === 'jwt' ? '.addBearerAuth()' : ''
+  next = next.replace(/([ \t]*)(await app\.listen\()/, (_, indent, listen) =>
+    [
+      `${indent}const swaggerConfig = new DocumentBuilder().setTitle(${JSON.stringify(`${title} API`)})${bearer}.build();`,
+      `${indent}SwaggerModule.setup('docs', app, SwaggerModule.createDocument(app, swaggerConfig));`,
+      '',
+      `${indent}${listen}`,
+    ].join('\n'),
+  )
+  return next
+}
+
+function patchSwagger(ctx, auth) {
+  const filePath = path.join(ctx.rootDir, ctx.backendAppPath, 'src', 'main.ts')
+  const label = `${ctx.backendAppPath}/src/main.ts`
+  if (!fs.existsSync(filePath)) {
+    log(`WARNING: ${label} not found, skipping the Swagger setup.`)
+    return
+  }
+  const content = fs.readFileSync(filePath, 'utf8')
+  const next = withSwaggerSetup(content, { auth, title: ctx.displayName })
+  if (next === content) {
+    log(`No changes: ${label} already serves Swagger`)
+    return
+  }
+  if (!next.includes('SwaggerModule.setup(')) {
+    log(`WARNING: ${label} has no \`await app.listen(\`; add the Swagger setup by hand.`)
+    return
+  }
+  fs.writeFileSync(filePath, next, 'utf8')
+  log(`Patched: ${label} (Swagger UI at /docs)`)
+}
+
 // ─── main ─────────────────────────────────────────────────────────────────────
 
 async function main() {
@@ -246,6 +291,7 @@ async function main() {
   // Fail before changing anything when an answer is missing.
   const auth = await requireProjectAnswer(rootDir, 'auth')
   const namespace = await requireProjectAnswer(rootDir, 'namespace')
+  const displayName = await requireProjectAnswer(rootDir, 'displayName')
   assertAuth(auth)
 
   const { backendAppPath, sharedModulePath } = (await loadSkillConfig(rootDir)).defaults
@@ -255,6 +301,7 @@ async function main() {
     backendAppPath,
     sharedModulePath,
     sharedPackageName: `${namespace}/shared`,
+    displayName,
     sharedDir: path.join(rootDir, backendAppPath, 'src', 'shared'),
   }
   log(`Using shared package: ${ctx.sharedPackageName} (auth: ${auth})`)
@@ -266,6 +313,7 @@ async function main() {
   }
   patchAppModule(ctx)
   patchMainTs(ctx)
+  patchSwagger(ctx, auth)
   writeE2eSpec(ctx, auth)
 
   log('Done.')
@@ -277,6 +325,7 @@ module.exports = {
   planSharedBackendAssets,
   requiredBackendDependencies,
   requiredBackendDevDependencies,
+  withSwaggerSetup,
   writeE2eSpec,
 }
 

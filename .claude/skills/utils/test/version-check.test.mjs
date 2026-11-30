@@ -389,7 +389,7 @@ test('the kit packages go to the workspace each skill installs them in', () => {
   const none = planPackageTargets({ auth: 'none' }, paths);
   assert.deepEqual(Object.keys(none), ['.', 'apps/backend', 'apps/frontend', 'packages/shared']);
   assert.ok(none['.'].includes('turbo') && none['.'].includes('prettier') && none['.'].includes('ts-node'));
-  for (const name of ['dotenv', 'prisma', '@prisma/client', '@prisma/adapter-pg', 'pg', '@nestjs/config']) assert.ok(none['apps/backend'].includes(name), name);
+  for (const name of ['dotenv', 'prisma', '@prisma/client', '@prisma/adapter-pg', 'pg', '@nestjs/config', '@nestjs/swagger']) assert.ok(none['apps/backend'].includes(name), name);
   for (const name of ['next-intl', 'lucide-react']) assert.ok(none['apps/frontend'].includes(name), name);
   for (const name of ['typescript', 'jest', 'ts-jest', '@types/jest']) assert.ok(none['packages/shared'].includes(name), name);
   for (const name of ['@nestjs/jwt', '@nestjs/passport', 'passport', 'passport-jwt', '@types/passport-jwt']) {

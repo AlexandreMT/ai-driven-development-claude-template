@@ -10,12 +10,12 @@ description: Use when the user asks to create a new full-stack module in the mon
 Creates a new module in three synchronized places:
 
 1. A pure domain package in `modules/<module-name>` (TypeScript only, no Nest/Next/React/Prisma dependencies).
-2. A backend module in `<backendAppPath>/src/modules/<module-name>` (Nest module + controller + module Prisma provider) plus an initial Prisma model in `<backendAppPath>/prisma/models/<module-name>.model.prisma`.
+2. A backend module in `<backendAppPath>/src/modules/<module-name>`: `controller/` (the controller, documented for Swagger, its response classes, and its tests in `controller/__tests__/unit` and `controller/__tests__/e2e`), `provider/` (the module Prisma adapter), the Nest module, plus an initial Prisma model in `<backendAppPath>/prisma/models/<module-name>.model.prisma`.
 3. A frontend module in `<frontendAppPath>/src/modules/<module-name>` with `components`, `data` and `pages` folders, and the main route at `<frontendAppPath>/src/app/(private)/<module-name>/page.tsx` when the `(private)` group exists.
 
 The frontend has a **single shell** (`AdminShell`) and a **single navigation menu** declared as `NAVIGATION_SECTIONS` in the `(private)` group layout. Module pages inherit that shell, so **no per-module `layout.tsx` is generated**. The module entry is appended (non-destructively) to `NAVIGATION_SECTIONS`.
 
-All work is done by a cross-platform Node script. Namespace and default paths come from the shared `skills.config.json` (see Shared Config).
+All work is done by a cross-platform Node script. The package scope (`namespace`) and `auth` are the answers `/new-project` stored in `.claude/skills/.env/skills.config.json`; the paths come from the same file, or from a gitignored `skills.config.local.json` beside it. A missing answer stops the script with `<field> is not set in .claude/skills/.env/skills.config.json; run /new-project`.
 
 ## Workflow
 
@@ -27,6 +27,7 @@ All work is done by a cross-platform Node script. Namespace and default paths co
    ```
 
 3. Check the output against the Output Contract below, then review/translate the new `navigation.items.<module-name>` message in every locale file.
+   When the module gets real routes, document each one as `.claude/rules/backend/controller-swagger-docs.md` says, and add aggregates with `/module-aggregate`.
 4. If the log shows `[RISK]` for the navigation menu (`NAVIGATION_SECTIONS` not found), tell the user the module was created but not added to the menu. The `navigation.items.<module-name>` key is written to the locale files either way; a `[RISK]` that no locale file exists means the dashboard title has no message yet.
 
 ## Commands
@@ -36,8 +37,6 @@ All work is done by a cross-platform Node script. Namespace and default paths co
 node .claude/skills/config-new-module/scripts/create-module.mjs <module-name> --force
 ```
 
-The package scope is the `namespace` answer stored by `/new-project` in `.claude/skills/.env/skills.config.json`. When it is not set, the script stops with `namespace is not set in .claude/skills/.env/skills.config.json; run /new-project`.
-
 ## Output Contract
 
 The script generates exactly:
@@ -46,9 +45,12 @@ The script generates exactly:
 - `modules/<module-name>/tsconfig.json`
 - `modules/<module-name>/jest.config.ts`
 - `modules/<module-name>/src/index.ts` (only the `getModuleName` function)
-- `modules/<module-name>/test/index.test.ts`
-- `<backendAppPath>/src/modules/<module-name>/<module-name>.controller.ts`
-- `<backendAppPath>/src/modules/<module-name>/<module-name>.prisma.ts`
+- `modules/<module-name>/src/__tests__/unit/index.test.ts` (Jest runs `**/__tests__/unit/**/*.test.ts`; the build excludes `src/**/__tests__`)
+- `<backendAppPath>/src/modules/<module-name>/controller/<module-name>.controller.ts` (`@ApiTags`, `@ApiOperation` summary, `@ApiOkResponse` with its type, `@ApiInternalServerErrorResponse`, and with `auth: jwt` `@ApiBearerAuth` and `@ApiUnauthorizedResponse`)
+- `<backendAppPath>/src/modules/<module-name>/controller/<module-name>.response.ts`
+- `<backendAppPath>/src/modules/<module-name>/controller/__tests__/unit/<module-name>.controller.spec.ts`
+- `<backendAppPath>/src/modules/<module-name>/controller/__tests__/e2e/<module-name>.controller.e2e-spec.ts` (needs Postgres, and `JWT_SECRET` with `jwt`; runs with `npm run test:e2e`)
+- `<backendAppPath>/src/modules/<module-name>/provider/<module-name>.prisma.ts`
 - `<backendAppPath>/src/modules/<module-name>/<module-name>.module.ts`
 - `<backendAppPath>/src/modules/<module-name>/index.ts`
 - `<backendAppPath>/prisma/models/<module-name>.model.prisma`
@@ -84,8 +86,3 @@ See `references/module-template.md` for the full contract of each generated file
 ## Execution Log
 
 The script writes `.log/skills.log` through the shared helpers in `../utils` (markers: `[CMD]`, `[FILE_CREATE]`, `[FILE_UPDATE]`, `[FILE_DELETE]`, `[DIR_CREATE]`, `[RISK]`, `[FAIL]`, `[AI]`) and ensures `.log/` is in `.gitignore`. Overwrites, deletions and forced fallbacks are always logged as `[RISK]`.
-
-## Shared Config
-
-- Versioned config: `.claude/skills/.env/skills.config.json`
-- Local override (gitignored): `skills.config.local.json` in the same folder

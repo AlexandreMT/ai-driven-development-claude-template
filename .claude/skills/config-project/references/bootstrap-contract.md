@@ -72,6 +72,9 @@ Defaults come from `skills.config.json`:
     - `import "dotenv/config"`
     - `app.enableCors()`
     - reading `process.env.<backendPortEnvVar>` (default `<backendPort>`)
+15. Put the backend tests in `__tests__` folders (`.claude/rules/test-location.md`):
+    - `src/app.controller.spec.ts` moves to `src/__tests__/unit/app.controller.spec.ts` and `test/app.e2e-spec.ts` to `src/__tests__/e2e/app.e2e-spec.ts`, with their relative imports fixed (a file already at the target is kept)
+    - the `jest` config in `<backendAppPath>/package.json` matches `/__tests__/unit/.*\.spec\.ts$` (rootDir `src`); `test/jest-e2e.json` keeps its place (the `test:e2e` script reads it) and gets rootDir `../src` and testRegex `/__tests__/e2e/.*\.e2e-spec\.ts$`
 
 ## Notes
 

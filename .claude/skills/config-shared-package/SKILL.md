@@ -1,6 +1,6 @@
 ---
 name: config-shared-package
-description: Use when setting up or re-applying the shared kernel package (`packages/shared`) — Entity, Result, UseCase, value objects, repository contracts, transaction types and `AuthenticatedUser` — and wiring it into the backend and frontend apps.
+description: Use when re-applying or changing the shared kernel package (`packages/shared`) — Entity, Result, UseCase, value objects, repository contracts, transaction types and `AuthenticatedUser` — or wiring it into the backend and frontend apps. A new project gets it from `/new-project`.
 ---
 
 # Config Shared Package
@@ -37,11 +37,11 @@ The script fails with `namespace is not set in .claude/skills/.env/skills.config
 
 Currency-amount and national-ID value objects are not included; a project that needs them adds its own VO.
 
-The package has no runtime dependencies (`Id` uses `crypto.randomUUID()`). It ships its own Jest tests (`npm test` inside `packages/shared`) and gets `typescript` as its own dev dependency so it builds both standalone and as a workspace.
+The package has no runtime dependencies (`Id` uses `crypto.randomUUID()`). It ships its own Jest tests in `src/**/__tests__/unit/` (`npm test` inside `packages/shared`; the build excludes them) and gets `typescript` as its own dev dependency so it builds both standalone and as a workspace.
 
 ## Assets
 
-`assets/` is the package as it lands in `packages/shared`. `package.json` carries the placeholder `__NAMESPACE__/shared`, replaced at copy time, and declares no dependency versions. Change the kernel by editing `assets/`, and keep `assets/test` passing standalone (pass `typescript` the range `npm view ts-jest peerDependencies.typescript` prints):
+`assets/` is the package as it lands in `packages/shared`. `package.json` carries the placeholder `__NAMESPACE__/shared`, replaced at copy time, and declares no dependency versions. Change the kernel by editing `assets/`, put each test in the `__tests__/unit/` beside the code it tests, and keep them passing standalone (pass `typescript` the range `npm view ts-jest peerDependencies.typescript` prints):
 
 ```bash
 T=$(mktemp -d) && cp -R .claude/skills/config-shared-package/assets/. $T && sed 's#__NAMESPACE__#@kit#' $T/package.json > $T/package.json.tmp && mv $T/package.json.tmp $T/package.json && (cd $T && npm install -D @types/bcrypt @types/jest @types/node jest ts-jest "typescript@$(npm view ts-jest peerDependencies.typescript)" && npm test)

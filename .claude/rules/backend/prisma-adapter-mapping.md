@@ -39,5 +39,5 @@ async findById(id: string): Promise<Result<Project | null>> {
 
 ## Reference (example paths)
 
-- `apps/backend/src/modules/project/project.prisma.ts`
+- `apps/backend/src/modules/project/provider/project.prisma.ts`
 - `packages/shared/src/base/result.ts` (`tryAsync`)

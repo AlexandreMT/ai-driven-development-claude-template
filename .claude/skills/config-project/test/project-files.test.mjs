@@ -6,7 +6,7 @@ import path from 'node:path';
 import { afterEach, beforeEach, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { PROJECT_GITIGNORE_LINES, withGitignoreLines } from '../scripts/project-gitignore.mjs';
-import { withWorkspaceJestScripts } from '../scripts/backend-scripts.mjs';
+import { applyBackendTestLayout, withUnitTestLayout, withWorkspaceJestScripts } from '../scripts/backend-scripts.mjs';
 import { PROJECT_PRETTIERIGNORE_LINES } from '../scripts/project-prettierignore.mjs';
 import { scaffoldIntoPlace } from '../scripts/scaffold-into-place.mjs';
 import { patchTurboTasks } from '../scripts/turbo-tasks.mjs';
@@ -130,4 +130,40 @@ test('the NestJS 12 Jest scripts run the hoisted jest with their node flags in N
     legacy: 'jest --watch',
   });
   assert.deepEqual(withWorkspaceJestScripts(scripts), scripts);
+});
+
+test('the backend template specs move into src/__tests__ and both Jest configs look only there', async () => {
+  const backendDir = await mkdtemp(path.join(os.tmpdir(), 'backend-tests-'));
+  try {
+    await mkdir(path.join(backendDir, 'src'), { recursive: true });
+    await mkdir(path.join(backendDir, 'test'), { recursive: true });
+    await writeFile(path.join(backendDir, 'src/app.controller.spec.ts'), "import { AppController } from './app.controller';\nimport { AppService } from './app.service';\n");
+    await writeFile(path.join(backendDir, 'test/app.e2e-spec.ts'), "import { AppModule } from './../src/app.module';\n");
+    await writeFile(path.join(backendDir, 'test/jest-e2e.json'), JSON.stringify({ rootDir: '.', testRegex: '.e2e-spec.ts$', testEnvironment: 'node' }));
+
+    const changed = await applyBackendTestLayout(backendDir);
+
+    assert.equal(changed.length, 3);
+    assert.equal(
+      await readFile(path.join(backendDir, 'src/__tests__/unit/app.controller.spec.ts'), 'utf8'),
+      "import { AppController } from '../../app.controller';\nimport { AppService } from '../../app.service';\n",
+    );
+    assert.equal(await readFile(path.join(backendDir, 'src/__tests__/e2e/app.e2e-spec.ts'), 'utf8'), "import { AppModule } from '../../app.module';\n");
+    assert.equal(existsSync(path.join(backendDir, 'src/app.controller.spec.ts')), false);
+    assert.equal(existsSync(path.join(backendDir, 'test/app.e2e-spec.ts')), false);
+    const e2e = JSON.parse(await readFile(path.join(backendDir, 'test/jest-e2e.json'), 'utf8'));
+    assert.deepEqual(e2e, { rootDir: '../src', testRegex: '/__tests__/e2e/.*\\.e2e-spec\\.ts$', testEnvironment: 'node' });
+    assert.deepEqual(await applyBackendTestLayout(backendDir), [], 'a re-run changes nothing');
+  } finally {
+    await rm(backendDir, { recursive: true, force: true });
+  }
+});
+
+test('the backend unit Jest config keeps its options and matches only __tests__/unit', () => {
+  const jest = { rootDir: 'src', testRegex: '.*\\.spec\\.ts$', testEnvironment: 'node' };
+  assert.deepEqual(withUnitTestLayout(jest), { rootDir: 'src', testRegex: '/__tests__/unit/.*\\.spec\\.ts$', testEnvironment: 'node' });
+  assert.equal(withUnitTestLayout(undefined), undefined);
+  const regex = new RegExp(withUnitTestLayout(jest).testRegex);
+  assert.ok(regex.test('/p/src/modules/task/controller/__tests__/unit/task.controller.spec.ts'));
+  assert.equal(regex.test('/p/src/modules/task/controller/__tests__/e2e/task.controller.e2e-spec.ts'), false);
 });

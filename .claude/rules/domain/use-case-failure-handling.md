@@ -32,14 +32,19 @@ Every `Result` is checked, and failures come out as `Result.fail` with an export
 export const SaveProjectErrors = { PROJECT_ARCHIVED: 'PROJECT_ARCHIVED' } as const;
 
 async execute(input: SaveProjectInput): Promise<Result<void>> {
-  const existingResult = await this.projectRepository.findById(input.id);
-  if (existingResult.isFailure) return Result.fail(existingResult.errors!);
-  const existing = existingResult.instance;
-  if (existing?.isArchived) return Result.fail(SaveProjectErrors.PROJECT_ARCHIVED);
+  const notArchived = await this.ensureNotArchived(input.id);
+  if (notArchived.isFailure) return Result.fail(notArchived.errors!);
 
   const projectResult = Project.tryCreate({ ...input, isActive: true });
   if (projectResult.isFailure) return Result.fail(projectResult.errors!);
   return this.projectRepository.save(projectResult.instance);
+}
+
+private async ensureNotArchived(id: string): Promise<Result<void>> {
+  const existingResult = await this.projectRepository.findById(id);
+  if (existingResult.isFailure) return Result.fail(existingResult.errors!);
+  if (existingResult.instance?.isArchived) return Result.fail(SaveProjectErrors.PROJECT_ARCHIVED);
+  return Result.ok();
 }
 ```
 

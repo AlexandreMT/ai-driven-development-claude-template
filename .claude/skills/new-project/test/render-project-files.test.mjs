@@ -113,11 +113,11 @@ test('with auth none no rule demands a token or @CurrentUser', async () => {
   assert.match(await read('.claude/rules/domain/use-case-ownership-check.md'), /when the project adds users/);
 });
 
-test('with auth jwt the ownership rule says the CRUD scaffold has no ownership check', async () => {
+test('with auth jwt the ownership rule says the CRUD scaffold already checks ownership', async () => {
   await renderProjectFiles({ rootDir, answers: answers() });
   const rule = await read('.claude/rules/domain/use-case-ownership-check.md');
   assert.match(rule, /`@CurrentUser`/);
-  assert.match(rule, /CRUD scaffold[^.]*has no ownership check/);
+  assert.match(rule, /CRUD scaffold[^.]*already has `userId` and this check \(`ensureOwnedBy`\)/);
 });
 
 test('rule references are labeled as example paths', async () => {

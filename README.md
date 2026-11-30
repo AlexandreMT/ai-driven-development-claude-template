@@ -41,7 +41,7 @@ Run the kit tests from the kit root (no network needed):
 node --test ".claude/skills/**/test/*.test.mjs" scripts/kit-hygiene.test.mjs
 ```
 
-The smoke test copies the kit into a temporary folder, runs the scripted `/new-project` steps with the answers given as flags (theme in default mode), and checks that the result builds and passes its tests. Then it runs the life-of-project skills (`create-module.mjs projects`, then `create-aggregate.js --module projects --aggregate task --mode crud`) and checks that `npm install`, `npm run build` and `npm test` still pass. It needs network and Docker and takes several minutes:
+The smoke test copies the kit into a temporary folder, runs the scripted `/new-project` steps with the answers given as flags (theme in default mode), and checks that the result builds and passes its tests. Then it runs the life-of-project skills (`create-module.mjs projects`, then `create-aggregate.mjs --module projects --aggregate task --mode crud`) and checks that `npm install`, `npm run build` and `npm test` still pass. It needs network and Docker and takes several minutes:
 
 ```bash
 node scripts/smoke-test.mjs --auth jwt --locales pt-BR,en --default-locale pt-BR --with-dev
