@@ -19,7 +19,7 @@ import {
 } from '../../utils/project-answers.mjs';
 import { loadSkillConfig } from '../../utils/resolve-skill-config.mjs';
 import { createSkillRunLogger } from '../../utils/skill-run-log.mjs';
-import { projectSpec } from '../../utils/version-check.mjs';
+import { projectInstallArgs } from '../../utils/version-check.mjs';
 
 const SKILL_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const ASSETS_DIR = path.join(SKILL_DIR, 'assets');
@@ -187,9 +187,11 @@ export async function applyI18n({ rootDir, frontendDir, locales, defaultLocale, 
   const packageJson = JSON.parse(await fs.readFile(path.join(frontendDir, 'package.json'), 'utf8'));
   const hasNextIntl = Boolean(packageJson.dependencies?.['next-intl'] ?? packageJson.devDependencies?.['next-intl']);
   if (!hasNextIntl) {
-    const command = ['npm', 'install', await projectSpec(rootDir, 'next-intl'), '--workspace', path.relative(rootDir, frontendDir)];
-    logger?.command(command[0], command.slice(1));
-    await exec(command);
+    for (const args of await projectInstallArgs(rootDir, ['next-intl'])) {
+      const command = ['npm', 'install', ...args, '--workspace', path.relative(rootDir, frontendDir)];
+      logger?.command(command[0], command.slice(1));
+      await exec(command);
+    }
   }
 
   const configPath = await nextConfigPath(frontendDir);

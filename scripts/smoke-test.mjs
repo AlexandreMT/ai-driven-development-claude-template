@@ -189,13 +189,15 @@ async function checkResolvedVersions(projectDir) {
   if (!/^postgres:\d+-alpine$/.test(image ?? '')) throw new CheckFailed('resolved-versions', `compose image is "${image}", expected postgres:<major>-alpine`);
   const kernel = JSON.parse(await fs.readFile(path.join(projectDir, 'packages/shared/package.json'), 'utf8'));
   for (const name of ['jest', 'ts-jest', 'typescript']) {
-    if (!/^\^\d+\.\d+\.\d+$/.test(kernel.devDependencies?.[name] ?? '')) {
+    if (!/^\^?\d+\.\d+\.\d+$/.test(kernel.devDependencies?.[name] ?? '')) {
       throw new CheckFailed('resolved-versions', `packages/shared/package.json records no version for ${name}`);
     }
   }
-  const { decided } = JSON.parse(await fs.readFile(path.join(projectDir, VERSION_CHECK), 'utf8'));
+  // At its latest release a decided version is saved `^x.y.z`; kept below it, exactly `x.y.z`.
+  const { decided, resolved } = JSON.parse(await fs.readFile(path.join(projectDir, VERSION_CHECK), 'utf8'));
   for (const name of ['jest', 'ts-jest', 'typescript']) {
-    if (kernel.devDependencies[name] !== `^${decided[name]}`) {
+    const expected = decided[name] === resolved[name] ? `^${decided[name]}` : decided[name];
+    if (kernel.devDependencies[name] !== expected) {
       throw new CheckFailed('resolved-versions', `packages/shared declares ${name} ${kernel.devDependencies[name]}, decided ${decided[name]}`);
     }
   }

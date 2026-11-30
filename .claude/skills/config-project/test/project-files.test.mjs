@@ -99,4 +99,6 @@ test('project-init reads the stored namespace, never a guessed one, and logs in 
   assert.doesNotMatch(source, /resolveNamespace|--scope|@namespace/);
   assert.doesNotMatch(source, /atualizado|incrementalmente|porta\)/);
   assert.match(source, /syncLegacyPeerDeps\(rootDir, versions\)/);
+  // A decided version kept below its latest release is saved exact.
+  assert.match(source, /decidedInstallArgs\(rootDir, \[depName\]\)/);
 });

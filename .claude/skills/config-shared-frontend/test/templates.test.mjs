@@ -102,7 +102,8 @@ async function frontendFixture(frontendPackage) {
   const rootDir = await fs.mkdtemp(join(os.tmpdir(), 'shared-frontend-'));
   const decided = Object.fromEntries(FRONTEND_UI_PACKAGES.filter((name) => name !== 'clsx').map((name, index) => [name, `1.${index}.0`]));
   await fs.mkdir(join(rootDir, '.claude/skills/.env'), { recursive: true });
-  await fs.writeFile(join(rootDir, '.claude/skills/.env/version-check.json'), JSON.stringify({ resolved: decided, conflicts: [], decisions: {}, decided }));
+  // lucide-react is kept below its latest release.
+  await fs.writeFile(join(rootDir, '.claude/skills/.env/version-check.json'), JSON.stringify({ resolved: { ...decided, 'lucide-react': '9.0.0' }, conflicts: [], decisions: {}, decided }));
   await fs.mkdir(join(rootDir, 'apps/frontend'), { recursive: true });
   await fs.writeFile(join(rootDir, 'apps/frontend/package.json'), JSON.stringify(frontendPackage));
   return { rootDir, frontendDir: join(rootDir, 'apps/frontend'), decided };
@@ -116,7 +117,11 @@ test('only the UI packages the frontend does not declare are installed, at their
     const calls = [];
     await installFrontendPackages({ rootDir, frontendDir, frontendPkg: '@acme/frontend', run: async (argv) => calls.push(argv) });
     const missing = FRONTEND_UI_PACKAGES.filter((name) => name !== 'clsx' && name !== 'sonner');
-    assert.deepEqual(calls, [['npm', 'install', ...missing.map((name) => `${name}@${decided[name]}`), '--workspace', '@acme/frontend']]);
+    const latest = missing.filter((name) => name !== 'lucide-react');
+    assert.deepEqual(calls, [
+      ['npm', 'install', ...latest.map((name) => `${name}@${decided[name]}`), '--workspace', '@acme/frontend'],
+      ['npm', 'install', '--save-exact', `lucide-react@${decided['lucide-react']}`, '--workspace', '@acme/frontend'],
+    ]);
     assert.ok(FRONTEND_UI_PACKAGES.includes('next-intl'));
   } finally {
     await fs.rm(rootDir, { recursive: true, force: true });

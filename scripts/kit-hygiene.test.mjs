@@ -41,7 +41,7 @@ test('kit scripts pass no pinned versions to installs and write no version range
   for (const f of scripts) {
     const text = await read(f);
     const pinned = [...text.matchAll(PINNED_PACKAGE)].map((m) => `${m[1]}@${m[2]}`);
-    assert.deepEqual(pinned, [], `${f}: no version literal; install name@<decided> from decidedSpec or projectSpec`);
+    assert.deepEqual(pinned, [], `${f}: no version literal; install through decidedInstallArgs or projectInstallArgs`);
     assert.doesNotMatch(text, RANGE_LITERAL, f);
     assert.doesNotMatch(text, POSTGRES_TAG, `${f}: resolve the Postgres image at generation time`);
   }
@@ -52,7 +52,7 @@ test('only the version check resolves versions from the registry', async () => {
   const allowed = ['.claude/skills/utils/version-check.mjs', '.claude/skills/utils/npm-versions.mjs'];
   for (const f of kitFiles(kitRoot).filter(isKitScript)) {
     if (allowed.includes(f)) continue;
-    assert.doesNotMatch(await read(f), /npm-versions\.mjs|['"]view['"]/, `${f}: install with decidedSpec from utils/version-check.mjs`);
+    assert.doesNotMatch(await read(f), /npm-versions\.mjs|['"]view['"]/, `${f}: install with decidedInstallArgs from utils/version-check.mjs`);
   }
 });
 

@@ -43,7 +43,7 @@ Defaults come from `skills.config.json`:
    - syncs `.npmrc` as above;
    - when anything changed, records `relayout`, removes `package-lock.json` and every `node_modules` folder (root and each workspace), and runs one `npm install` at the root, so npm lays the tree out by the new peers. `relayout` is removed only after that install succeeded, so an interrupted run finishes on the next one.
    Steps after this one that completed do not run again. A failure there ends with `FAILED align-versions: <message>`.
-8. Install only missing dependencies, each as `name@<decided version>` from that table (a missing entry fails the run):
+8. Install only missing dependencies, each as `name@<decided version>` from that table (a missing entry fails the run). Every kit step installs decided versions through `decidedInstallArgs` (or `projectInstallArgs` for a package another workspace may already declare): a version at its latest stable release is saved `^<version>`, one a decision keeps below it is saved exact (`--save-exact`), the same rule the redecide path writes into the manifests:
    - root: `turbo`, `ts-node`, `prettier` (dev dependencies), when the scaffold has not declared them
    - backend: `dotenv`
 9. Update the root `package.json`:

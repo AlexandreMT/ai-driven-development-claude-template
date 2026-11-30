@@ -9,8 +9,11 @@ import {
   VERSION_CHECK_PATH,
   checkProject,
   clearDecision,
+  decidedInstallArgs,
+  decidedRange,
   decidedSpec,
   decidedSpecs,
+  projectInstallArgs,
   ensureVersionCheck,
   planPackageTargets,
   planVersionGroups,
@@ -399,12 +402,38 @@ test('the kit packages go to the workspace each skill installs them in', () => {
   assert.deepEqual(planVersionGroups(), [['prisma', '@prisma/client', '@prisma/adapter-pg']]);
 });
 
+test('a decided version below its latest release is saved exact; one at its latest keeps ^', async () => {
+  await writeState(recordDecisions(conflictState(), { 'ts-jest>typescript': 'peer-compatible' }));
+  assert.equal(await decidedRange(rootDir, 'typescript'), '6.0.3');
+  assert.equal(await decidedRange(rootDir, 'jest'), '^30.5.2');
+  assert.deepEqual(await decidedInstallArgs(rootDir, ['jest', 'typescript', 'ts-jest']), [
+    ['jest@30.5.2', 'ts-jest@29.4.15'],
+    ['--save-exact', 'typescript@6.0.3'],
+  ]);
+  assert.deepEqual(await decidedInstallArgs(rootDir, ['jest']), [['jest@30.5.2']]);
+  assert.deepEqual(await decidedInstallArgs(rootDir, ['typescript']), [['--save-exact', 'typescript@6.0.3']]);
+  assert.deepEqual(await decidedInstallArgs(rootDir, []), []);
+  await assert.rejects(decidedInstallArgs(rootDir, ['next']), { message: 'next has no decided version; run /new-project' });
+  await assert.rejects(decidedRange(rootDir, 'next'), { message: 'next has no decided version; run /new-project' });
+});
+
+test('projectInstallArgs takes a declared range, exact when it is exact, else the decided version', async () => {
+  await writeJson('package.json', { workspaces: ['packages/*'] });
+  await writeJson('packages/ui/package.json', { dependencies: { jest: '^29.7.0', 'ts-jest': '29.4.14' } });
+  await writeState(recordDecisions(conflictState(), { 'ts-jest>typescript': 'peer-compatible' }));
+  assert.deepEqual(await projectInstallArgs(rootDir, ['jest', 'ts-jest', 'typescript']), [
+    ['jest@^29.7.0'],
+    ['--save-exact', 'ts-jest@29.4.14', 'typescript@6.0.3'],
+  ]);
+});
+
 test('a package added after the bootstrap takes the range the project declares, then the table', async () => {
   await writeJson('package.json', { workspaces: ['apps/*', 'packages/*'], devDependencies: { turbo: '^2.6.0' } });
   await writeJson('packages/shared/package.json', { devDependencies: { jest: '^30.5.2' } });
   await writeState({ resolved: { typescript: '7.0.2' }, conflicts: [], decisions: {}, decided: { typescript: '6.0.3', jest: '29.7.0' } });
   assert.equal(await projectRange(rootDir, 'jest'), '^30.5.2');
-  assert.equal(await projectRange(rootDir, 'typescript'), '^6.0.3');
+  // Kept below its latest release (7.0.2): exact, so it cannot float up.
+  assert.equal(await projectRange(rootDir, 'typescript'), '6.0.3');
   assert.equal(await projectSpec(rootDir, 'turbo'), 'turbo@^2.6.0');
   assert.equal(await projectSpec(rootDir, 'typescript'), 'typescript@6.0.3');
   await assert.rejects(projectSpec(rootDir, 'next'), { message: 'next has no decided version; run /new-project' });

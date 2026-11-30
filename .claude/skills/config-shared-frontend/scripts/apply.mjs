@@ -4,7 +4,7 @@ import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { execFileSync, execSync } from 'node:child_process'
 import { requireProjectAnswer } from '../../utils/project-answers.mjs'
-import { projectSpec } from '../../utils/version-check.mjs'
+import { projectInstallArgs } from '../../utils/version-check.mjs'
 
 const root = process.cwd()
 // UI packages of the frontend, installed at the versions /new-project's version check decided.
@@ -150,9 +150,7 @@ export async function installFrontendPackages({
   const declared = { ...pkg.dependencies, ...pkg.devDependencies }
   const missing = FRONTEND_UI_PACKAGES.filter((name) => !declared[name])
   if (missing.length === 0) return
-  const specs = []
-  for (const name of missing) specs.push(await projectSpec(rootDir, name))
-  await run(['npm', 'install', ...specs, '--workspace', frontendPkg])
+  for (const args of await projectInstallArgs(rootDir, missing)) await run(['npm', 'install', ...args, '--workspace', frontendPkg])
 }
 
 async function main() {

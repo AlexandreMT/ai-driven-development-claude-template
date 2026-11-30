@@ -235,16 +235,20 @@ function databasePackages() {
   };
 }
 
-// The version /new-project's version check decided; it throws when there is none.
-async function decidedVersionOf(rootDir) {
-  const { decidedSpec } = await import('../../utils/version-check.mjs');
-  return async (name) => (await decidedSpec(rootDir, name)).slice(name.length + 1);
+// The range of the version /new-project's version check decided (`^<version>` at its latest
+// release, the exact version below it); it throws when there is none.
+async function decidedRangeOf(rootDir) {
+  const { decidedRange } = await import('../../utils/version-check.mjs');
+  return (name) => decidedRange(rootDir, name);
 }
+
+const EXACT_VERSION = /^\d+\.\d+\.\d+(?:-[\w.]+)?$/;
 
 // Ranges for the backend's database packages: a declared range is kept; a missing package gets
 // the version decided by /new-project's version check (the three Prisma packages share one).
-// `added` holds the `name@version` specs to install for the packages this adds.
-async function backendDependencyRanges(pkg, { prismaVersion = '', versionOf } = {}) {
+// `added` holds the `name@version` specs to install for the packages this adds; `added.exact` the
+// ones saved exact (a decided version kept below its latest release).
+async function backendDependencyRanges(pkg, { prismaVersion = '', rangeOf } = {}) {
   const declared = { ...pkg.dependencies, ...pkg.devDependencies };
   const prismaNames = [...PRISMA_PACKAGES.dependencies, ...PRISMA_PACKAGES.devDependencies];
 
@@ -254,11 +258,11 @@ async function backendDependencyRanges(pkg, { prismaVersion = '', versionOf } = 
     ? { range: toVersionRange(prismaVersion), spec: prismaVersion }
     : declaredPrisma && { range: toVersionRange(declaredPrisma), spec: declaredPrisma };
   if (!prisma && prismaNames.some((name) => !declared[name])) {
-    const version = await versionOf('prisma');
-    prisma = { range: `^${version}`, spec: version };
+    const range = await rangeOf('prisma');
+    prisma = { range, spec: range.replace(/^\^/, ''), exact: EXACT_VERSION.test(range) };
   }
 
-  const result = { dependencies: {}, devDependencies: {}, added: { dependencies: [], devDependencies: [] } };
+  const result = { dependencies: {}, devDependencies: {}, added: { dependencies: [], devDependencies: [], exact: [] } };
   for (const group of ['dependencies', 'devDependencies']) {
     for (const name of PRISMA_PACKAGES[group]) {
       if (declared[name] && !prismaVersion) {
@@ -267,15 +271,18 @@ async function backendDependencyRanges(pkg, { prismaVersion = '', versionOf } = 
       }
       result[group][name] = prisma.range;
       result.added[group].push(`${name}@${prisma.spec}`);
+      if (prisma.exact) result.added.exact.push(`${name}@${prisma.spec}`);
     }
     for (const name of OTHER_PACKAGES[group]) {
       if (declared[name]) {
         result[group][name] = declared[name];
         continue;
       }
-      const version = await versionOf(name);
-      result[group][name] = `^${version}`;
-      result.added[group].push(`${name}@${version}`);
+      const range = await rangeOf(name);
+      const spec = `${name}@${range.replace(/^\^/, '')}`;
+      result[group][name] = range;
+      result.added[group].push(spec);
+      if (EXACT_VERSION.test(range)) result.added.exact.push(spec);
     }
   }
   return result;
@@ -757,7 +764,7 @@ async function ensureBackendPackageJson(rootDir, backendDir, args, ctx, sharedPa
 
   const ranges = await backendDependencyRanges(parsed, {
     prismaVersion: args.customPrismaVersion ? args.prismaVersion : '',
-    versionOf: await decidedVersionOf(rootDir),
+    rangeOf: await decidedRangeOf(rootDir),
   });
   for (const [name, range] of Object.entries(ranges.dependencies)) {
     upsertValue(dependencies, name, range);
@@ -861,10 +868,16 @@ async function ensureEnvFiles(dbConfig, ctx) {
 
 // Packages this run added are installed at their decided version (`name@version`), so npm
 // locks exactly what the version check approved.
+// One install per dependency group and save form: the specs in `added.exact` get --save-exact.
 function installCommands(backendWorkspace, added) {
   const commands = [];
-  if (added.dependencies.length > 0) commands.push(['install', '--workspace', backendWorkspace, ...added.dependencies]);
-  if (added.devDependencies.length > 0) commands.push(['install', '--save-dev', '--workspace', backendWorkspace, ...added.devDependencies]);
+  const exact = added.exact ?? [];
+  for (const [group, flags] of [['dependencies', []], ['devDependencies', ['--save-dev']]]) {
+    const caret = added[group].filter((spec) => !exact.includes(spec));
+    const pinned = added[group].filter((spec) => exact.includes(spec));
+    if (caret.length > 0) commands.push(['install', ...flags, '--workspace', backendWorkspace, ...caret]);
+    if (pinned.length > 0) commands.push(['install', ...flags, '--workspace', backendWorkspace, '--save-exact', ...pinned]);
+  }
   return commands.length > 0 ? commands : [['install', '--workspace', backendWorkspace]];
 }
 

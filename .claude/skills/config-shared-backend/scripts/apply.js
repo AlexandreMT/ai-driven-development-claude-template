@@ -105,7 +105,7 @@ async function ensureDependencies({ rootDir, backendAppPath, auth, run = runInhe
     return
   }
 
-  const { decidedSpecs } = await import('../../utils/version-check.mjs')
+  const { decidedInstallArgs } = await import('../../utils/version-check.mjs')
   const pkg = JSON.parse(fs.readFileSync(backendPkg, 'utf8'))
   const installed = { ...pkg.dependencies, ...pkg.devDependencies }
   const missing = requiredBackendDependencies(auth).filter((d) => !installed[d])
@@ -113,11 +113,13 @@ async function ensureDependencies({ rootDir, backendAppPath, auth, run = runInhe
 
   if (missing.length > 0) {
     log(`Installing missing dependencies: ${missing.join(', ')}`)
-    await run(['npm', 'install', '--workspace', pkg.name, ...(await decidedSpecs(rootDir, missing))])
+    for (const args of await decidedInstallArgs(rootDir, missing)) await run(['npm', 'install', '--workspace', pkg.name, ...args])
   }
   if (missingDev.length > 0) {
     log(`Installing missing dev dependencies: ${missingDev.join(', ')}`)
-    await run(['npm', 'install', '--save-dev', '--workspace', pkg.name, ...(await decidedSpecs(rootDir, missingDev))])
+    for (const args of await decidedInstallArgs(rootDir, missingDev)) {
+      await run(['npm', 'install', '--save-dev', '--workspace', pkg.name, ...args])
+    }
   }
   if (missing.length === 0 && missingDev.length === 0) {
     log('Backend dependencies already present.')

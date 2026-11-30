@@ -12,7 +12,7 @@ import { createSkillRunLogger } from '../../utils/skill-run-log.mjs';
 import { createSkillRunOps } from '../../utils/skill-run-ops.mjs';
 import {
   conflictKey,
-  decidedSpec,
+  decidedInstallArgs,
   DECISION_EXIT_CODE,
   describeConflict,
   ensureVersionCheck,
@@ -457,7 +457,9 @@ async function ensureDependency({ rootDir, packageJsonPath, depName, dev, cwd })
   }
 
   console.log(`Installing dependency "${depName}" in ${cwd}...`);
-  await runCommand('npm', ['install', ...(dev ? ['-D'] : []), await decidedSpec(rootDir, depName)], cwd);
+  for (const args of await decidedInstallArgs(rootDir, [depName])) {
+    await runCommand('npm', ['install', ...(dev ? ['-D'] : []), ...args], cwd);
+  }
   return true;
 }
 

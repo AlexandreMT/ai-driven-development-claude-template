@@ -449,6 +449,33 @@ export async function decidedSpec(rootDir, name) {
   return (await decidedSpecs(rootDir, [name]))[0];
 }
 
+// A decided version below its latest release is saved exact: without the lockfile, `^<version>`
+// could float up to the release the decision avoided. One at its latest keeps npm's `^`.
+const belowLatest = (state, name) => state.resolved?.[name] !== undefined && state.decided[name] !== state.resolved[name];
+const rangeOfDecided = (state, name) => (belowLatest(state, name) ? state.decided[name] : `^${state.decided[name]}`);
+const EXACT_VERSION = /^\d+\.\d+\.\d+(?:-[\w.]+)?$/;
+
+// npm install arguments for `name@version` specs: those in `exact` get --save-exact (npm's
+// default saves `^<version>`), so one batch per save form, the `^` batch first.
+function saveBatches(specs, exact) {
+  const caret = specs.filter((spec) => !exact.includes(spec));
+  const pinned = specs.filter((spec) => exact.includes(spec));
+  return [...(caret.length > 0 ? [caret] : []), ...(pinned.length > 0 ? [['--save-exact', ...pinned]] : [])];
+}
+
+// The range the project records for a kit package's decided version (see rangeOfDecided).
+export async function decidedRange(rootDir, name) {
+  await decidedSpec(rootDir, name); // fails when there is no decided version
+  return rangeOfDecided(await readVersionCheck(rootDir), name);
+}
+
+// Every kit install of decided versions: `npm install <flags> ...batch` for each batch returned.
+export async function decidedInstallArgs(rootDir, names) {
+  const specs = await decidedSpecs(rootDir, names);
+  const state = await readVersionCheck(rootDir);
+  return saveBatches(specs, specs.filter((_spec, index) => belowLatest(state, names[index])));
+}
+
 // A recorded table whose decisions changed after config-project (--redecide): its choices and
 // re-checks run as in ensureVersionCheck, without resolving anything new. Returns the table, or
 // null when none is recorded.
@@ -460,9 +487,6 @@ export async function settleVersionCheck({ rootDir, groups = [], view = npmView 
   return state;
 }
 
-// The range the kit declares for a decided version: `^<version>` at its latest release, the exact
-// version when a decision keeps it below, so an install without the lockfile cannot float it up.
-const decidedRange = (state, name) => (state.decided[name] === state.resolved?.[name] ? `^${state.decided[name]}` : state.decided[name]);
 
 // Brings an installed project in line with its decided table after a decision changed (the table
 // installed is kept as `installed`). Each kit package is written at its decided range into the
@@ -487,7 +511,7 @@ export async function alignInstalledProject({ rootDir, run }) {
       let changed = false;
       for (const name of state.targets?.[workspace] ?? []) {
         if (!state.decided[name]) continue;
-        const range = decidedRange(state, name);
+        const range = rangeOfDecided(state, name);
         for (const group of ['dependencies', 'devDependencies']) {
           if (pkg[group]?.[name] === undefined || pkg[group][name] === range) continue;
           pkg[group][name] = range;
@@ -564,9 +588,22 @@ async function declaredRange(rootDir, name) {
 // For a package added after the bootstrap: the range the project already declares for it, else
 // the decided table, else the standard failure.
 export async function projectRange(rootDir, name) {
-  const range = await declaredRange(rootDir, name);
-  if (range) return range;
-  return `^${(await decidedSpec(rootDir, name)).slice(name.length + 1)}`;
+  return (await declaredRange(rootDir, name)) ?? decidedRange(rootDir, name);
+}
+
+// The install arguments for packages added after the bootstrap (see projectRange): a declared
+// exact version, or a decided one below its latest release, is saved exact.
+export async function projectInstallArgs(rootDir, names) {
+  const specs = [];
+  const exact = [];
+  for (const name of names) {
+    const declared = await declaredRange(rootDir, name);
+    const spec = declared ? `${name}@${declared}` : await decidedSpec(rootDir, name);
+    const range = declared ?? (await decidedRange(rootDir, name));
+    specs.push(spec);
+    if (EXACT_VERSION.test(range)) exact.push(spec);
+  }
+  return saveBatches(specs, exact);
 }
 
 export async function projectSpec(rootDir, name) {

@@ -129,6 +129,16 @@ test('is idempotent and installs next-intl only when missing', async () => {
   assert.equal(installs.length, 0);
 });
 
+test('next-intl kept below its latest release is saved exact', async () => {
+  const { fixture, rootDir, installs } = await makeFixture();
+  await fs.writeFile(
+    path.join(rootDir, '.claude', 'skills', '.env', 'version-check.json'),
+    JSON.stringify({ resolved: { 'next-intl': '5.0.0' }, conflicts: [], decisions: {}, decided: { 'next-intl': '4.6.1' } }),
+  );
+  await applyI18n(fixture);
+  assert.deepEqual(installs, [['npm', 'install', '--save-exact', 'next-intl@4.6.1', '--workspace', 'apps/frontend']]);
+});
+
 test('next-intl takes the range another workspace already declares before the decided table', async () => {
   const { fixture, rootDir, installs } = await makeFixture();
   await fs.writeFile(path.join(rootDir, 'package.json'), JSON.stringify({ workspaces: ['apps/*', 'packages/*'] }));

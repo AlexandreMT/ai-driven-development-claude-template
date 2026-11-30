@@ -6,7 +6,7 @@ import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { loadSkillConfig } from '../../utils/resolve-skill-config.mjs';
 import { requireProjectAnswer } from '../../utils/project-answers.mjs';
-import { decidedSpecs } from '../../utils/version-check.mjs';
+import { decidedInstallArgs } from '../../utils/version-check.mjs';
 
 const ASSETS_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'assets');
 const NAMESPACE_PLACEHOLDER = '__NAMESPACE__';
@@ -107,7 +107,9 @@ export async function applySharedPackage({ rootDir, namespace, run }) {
   await run(['npm', 'install']);
   const missing = await missingDevDependencies(rootDir, defaults.sharedModulePath);
   if (missing.length > 0) {
-    await run(['npm', 'install', '--save-dev', '--workspace', packageName, ...(await decidedSpecs(rootDir, missing))]);
+    for (const args of await decidedInstallArgs(rootDir, missing)) {
+      await run(['npm', 'install', '--save-dev', '--workspace', packageName, ...args]);
+    }
   }
   await run(['npm', 'run', 'build', '--workspace', packageName]);
   return result;

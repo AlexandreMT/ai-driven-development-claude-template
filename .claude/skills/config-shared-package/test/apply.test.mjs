@@ -27,7 +27,8 @@ beforeEach(async () => {
   rootDir = await mkdtemp(join(os.tmpdir(), 'shared-package-'));
   await writeJson(join(rootDir, 'apps/backend/package.json'), { name: 'backend', dependencies: { nest: '1' } });
   await writeJson(join(rootDir, 'apps/frontend/package.json'), { name: 'frontend' });
-  await writeJson(join(rootDir, '.claude/skills/.env/version-check.json'), { resolved: DECIDED, conflicts: [], decisions: {}, decided: DECIDED });
+  // typescript is kept below its latest release (7.0.2).
+  await writeJson(join(rootDir, '.claude/skills/.env/version-check.json'), { resolved: { ...DECIDED, typescript: '7.0.2' }, conflicts: [], decisions: {}, decided: DECIDED });
 });
 
 afterEach(() => rm(rootDir, { recursive: true, force: true }));
@@ -72,7 +73,8 @@ test('wires the kernel into both apps and builds it', async () => {
   assert.equal(frontend.dependencies['@acme/shared'], '*');
   assert.deepEqual(calls, [
     'npm install',
-    'npm install --save-dev --workspace @acme/shared @types/bcrypt@6.0.0 @types/jest@30.0.0 @types/node@26.6.11 jest@30.5.2 ts-jest@29.4.15 typescript@6.0.3',
+    'npm install --save-dev --workspace @acme/shared @types/bcrypt@6.0.0 @types/jest@30.0.0 @types/node@26.6.11 jest@30.5.2 ts-jest@29.4.15',
+    'npm install --save-dev --workspace @acme/shared --save-exact typescript@6.0.3',
     'npm run build --workspace @acme/shared',
   ]);
 });

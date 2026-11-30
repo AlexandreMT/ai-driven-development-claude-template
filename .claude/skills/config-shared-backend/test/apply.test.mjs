@@ -65,7 +65,8 @@ async function backendFixture(pkg, decided) {
     await writeFile(join(rootDir, file), JSON.stringify(value));
   };
   await write('apps/backend/package.json', pkg);
-  if (decided) await write('.claude/skills/.env/version-check.json', { resolved: decided, conflicts: [], decisions: {}, decided });
+  // @nestjs/jwt is kept below its latest release.
+  if (decided) await write('.claude/skills/.env/version-check.json', { resolved: { ...decided, '@nestjs/jwt': '12.0.0' }, conflicts: [], decisions: {}, decided });
   return rootDir;
 }
 
@@ -84,7 +85,8 @@ test('missing packages are installed at their decided version', async () => {
     const calls = [];
     await ensureDependencies({ rootDir, backendAppPath: 'apps/backend', auth: 'jwt', run: async (argv) => calls.push(argv.join(' ')) });
     assert.deepEqual(calls, [
-      'npm install --workspace @acme/backend @nestjs/config@4.0.4 @nestjs/jwt@11.0.2 @nestjs/passport@11.0.5 passport-jwt@4.0.1',
+      'npm install --workspace @acme/backend @nestjs/config@4.0.4 @nestjs/passport@11.0.5 passport-jwt@4.0.1',
+      'npm install --workspace @acme/backend --save-exact @nestjs/jwt@11.0.2',
       'npm install --save-dev --workspace @acme/backend @types/passport-jwt@4.0.1',
     ]);
   } finally {
