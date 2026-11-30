@@ -103,9 +103,18 @@ export function policyDecisions(state, policy) {
   });
 }
 
+// `--redecide` arguments for every force-latest decision.
+export function forcedDecisionKeys(state) {
+  return Object.entries(state.decisions ?? {})
+    .filter(([, optionId]) => optionId === 'force-latest')
+    .flatMap(([key]) => ['--redecide', key]);
+}
+
 async function runBootstrap(projectDir, options) {
   let args = bootstrapArgs(options);
+  let policy = options['version-policy'] ?? 'compatible';
   let reviewedTranslations = false;
+  let redecided = false;
   let decisionRounds = 0;
   for (;;) {
     log(`node ${BOOTSTRAP} ${args.join(' ')}`);
@@ -115,9 +124,22 @@ async function runBootstrap(projectDir, options) {
     if (code === 4 && line.startsWith('DECISION ') && decisionRounds < MAX_DECISION_ROUNDS) {
       decisionRounds += 1;
       const state = JSON.parse(await fs.readFile(path.join(projectDir, VERSION_CHECK), 'utf8'));
-      args = policyDecisions(state, options['version-policy'] ?? 'compatible');
+      args = policyDecisions(state, policy);
       if (args.length === 0) throw new CheckFailed('bootstrap', `${line} with no undecided conflict`);
       continue;
+    }
+    if (code === 1 && line.startsWith('FAILED verify') && !redecided) {
+      // A force-latest pair can fail the tests; the user can decide again until verify passes.
+      // The smoke test does what /new-project offers: each force-latest decision is asked again
+      // and answered with the compatible policy's pick, then the bootstrap continues.
+      const redecide = forcedDecisionKeys(JSON.parse(await fs.readFile(path.join(projectDir, VERSION_CHECK), 'utf8')));
+      if (redecide.length > 0) {
+        log(`${line}: deciding the force-latest conflicts again with the compatible policy`);
+        redecided = true;
+        policy = 'compatible';
+        args = redecide;
+        continue;
+      }
     }
     if (code === 3 && line === 'AGENT_STEP review-translations' && !reviewedTranslations) {
       // An untranslated copy of the source messages still builds; the review is an agent's job.

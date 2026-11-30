@@ -8,8 +8,14 @@ import { readProjectAnswers, validateAnswers, writeProjectAnswers } from '../../
 import {
   clearDecision,
   DECISION_EXIT_CODE,
+  describeConflict,
+  planVersionGroups,
   readVersionCheck,
   recordDecisions,
+  reinstallChangedVersions,
+  settleVersionCheck,
+  syncLegacyPeerDeps,
+  undecidedConflicts,
   VERSION_CHECK_PATH,
   versionTable,
   writeVersionCheck,
@@ -21,6 +27,8 @@ const DEFAULT_THEME = '.claude/skills/config-theme/assets/default-theme.json';
 const COMPOSE_PATH = 'apps/backend/docker-compose.yml';
 // The only step that stops for a version decision; exit code 4 from any other step is a failure.
 const DECISION_STEP = 'config-project';
+// A version decision can be changed (--redecide) until this step passed.
+const DECISIONS_FINAL_STEP = 'verify';
 // The first step that consumes each answer; once it completed, the bootstrap cannot change it.
 const ANSWER_CONSUMERS = {
   slug: 'config-project',
@@ -203,21 +211,40 @@ async function recordVersionDecisions(rootDir, entries) {
   return null;
 }
 
-// Clears each named decision, so the conflict is asked again; refused once config-project
-// completed, because its versions are installed. Returns a message when refused.
+// Clears each named decision, so the conflict is asked again; refused once verify completed,
+// because the project then builds and passes its tests with these versions. After config-project
+// completed the table installed is remembered, so alignDecidedVersions can bring the project in
+// line with the new answer. Returns a message when refused.
 async function redecide(rootDir, keys, completed) {
-  if (completed.includes(DECISION_STEP)) {
-    return `${keys.join(', ')} cannot be decided again: ${DECISION_STEP} completed and the versions are installed`;
+  if (completed.includes(DECISIONS_FINAL_STEP)) {
+    return `${keys.join(', ')} cannot be decided again: ${DECISIONS_FINAL_STEP} completed, so the project builds and passes its tests with these versions`;
   }
   let state = await readVersionCheck(rootDir);
   if (!state) return `no version check recorded in ${VERSION_CHECK_PATH} yet; nothing to decide again`;
   try {
-    for (const key of keys) state = clearDecision(state, key);
+    for (const key of keys) state = clearDecision(state, key, { installed: completed.includes(DECISION_STEP) });
   } catch (error) {
     return error.message;
   }
   await writeVersionCheck(rootDir, state);
   return null;
+}
+
+// Once config-project completed, config-project does not run again; a decision changed since
+// (--redecide) is handled here. While a conflict is undecided: 'decision'. Once all are decided:
+// the changed versions are re-checked (which can find new conflicts to decide), .npmrc follows the
+// decisions, and every package whose decided version changed is installed again: 'aligned'.
+// Nothing changed: 'unchanged'. Idempotent: an interrupted run finishes on the next one.
+export async function alignDecidedVersions({ rootDir, completed, run = spawnCommand, view }) {
+  if (!completed.includes(DECISION_STEP)) return { status: 'unchanged' };
+  const recorded = await readVersionCheck(rootDir);
+  if (!recorded || (!recorded.installed && undecidedConflicts(recorded).length === 0)) return { status: 'unchanged' };
+  const state = await settleVersionCheck({ rootDir, groups: planVersionGroups(), ...(view ? { view } : {}) });
+  const conflicts = undecidedConflicts(state);
+  if (conflicts.length > 0) return { status: 'decision', conflicts };
+  const npmrc = await syncLegacyPeerDeps(rootDir, state);
+  const reinstalled = await reinstallChangedVersions({ rootDir, run });
+  return { status: 'aligned', npmrc, reinstalled };
 }
 
 async function main() {
@@ -278,6 +305,26 @@ async function main() {
       console.log(`INVALID ${invalid}`);
       return 2;
     }
+  }
+
+  let aligned;
+  try {
+    aligned = await alignDecidedVersions({ rootDir, completed: (await readBootstrapState(rootDir)).completed });
+  } catch (error) {
+    console.log(`Re-run /new-project to resume.`);
+    console.log(`FAILED ${DECISION_STEP}: ${error.message}`);
+    return 1;
+  }
+  if (aligned.status === 'decision') {
+    for (const conflict of aligned.conflicts) console.log(describeConflict(conflict).join('\n'));
+    console.log(`Decide each conflict from ${VERSION_CHECK_PATH}, then re-run /new-project with --version-decision <key>=<optionId>.`);
+    console.log(`DECISION ${DECISION_STEP}`);
+    return DECISION_EXIT_CODE;
+  }
+  if (aligned.status === 'aligned') {
+    if (aligned.npmrc === 'added') console.log('A force-latest decision keeps a peer conflict: legacy-peer-deps=true written to .npmrc.');
+    if (aligned.npmrc === 'removed') console.log('No force-latest decision is left: legacy-peer-deps=true removed from .npmrc.');
+    if (aligned.reinstalled.length > 0) console.log(`Installed again at the decided versions: ${aligned.reinstalled.join(', ')}`);
   }
 
   const result = await runBootstrap({ rootDir, steps: buildSteps(answers) });

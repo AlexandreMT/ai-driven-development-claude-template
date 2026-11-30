@@ -7,6 +7,7 @@ import path from 'node:path';
 import { afterEach, beforeEach, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import {
+  alignDecidedVersions,
   buildSteps,
   consumedAnswerChanges,
   finalNotes,
@@ -337,29 +338,140 @@ test('CLI --redecide clears a decision before config-project completes, so it is
     path.join(rootDir, '.claude/skills/.env/version-check.json'),
     JSON.stringify({ ...state, decisions: { 'ts-jest>typescript': 'force-latest' } }),
   );
+  // verify has not completed yet (it runs after config-project).
+  const stateFile = path.join(rootDir, '.claude/skills/.env/bootstrap-state.json');
+  const { completed } = await readBootstrapState(rootDir);
+  await writeFile(stateFile, JSON.stringify({ completed: completed.filter((id) => !['verify', 'git-init'].includes(id)) }));
   const result = cli('--redecide', 'ts-jest>typescript');
   assert.equal(result.status, 4, result.stdout);
   assert.equal(lastLine(result), 'DECISION config-project');
   assert.deepEqual((await versionState()).decisions, {});
+  assert.equal('installed' in (await versionState()), false);
+  // The stub project has nothing to verify: mark verify done so the run ends at DONE.
+  await writeFile(stateFile, JSON.stringify({ completed }));
   assert.equal(cli('--version-decision', 'ts-jest>typescript=peer-compatible').status, 0);
   assert.equal((await versionState()).decided.typescript, '6.0.3');
 });
 
-test('CLI refuses --redecide once config-project completed', async () => {
+// The project after a decision: every step completed but verify (and git-init after it).
+async function installedWithDecision(decision) {
+  await projectWithVersionConflict();
+  assert.equal(cli('--version-decision', `ts-jest>typescript=${decision}`).status, 0);
+  const completed = buildSteps(answers()).map((step) => step.id).filter((id) => !['verify', 'git-init'].includes(id));
+  await writeFile(path.join(rootDir, '.claude/skills/.env/bootstrap-state.json'), JSON.stringify({ completed }));
+}
+
+test('CLI --redecide after config-project completed asks the conflict again, until verify', async () => {
+  await installedWithDecision('force-latest');
+  const result = cli('--redecide', 'ts-jest>typescript');
+  assert.equal(result.status, 4, result.stdout);
+  assert.equal(lastLine(result), 'DECISION config-project');
+  assert.match(result.stdout, /^Version conflict ts-jest>typescript in packages\/shared/m);
+  const state = await versionState();
+  assert.deepEqual(state.decisions, {});
+  assert.deepEqual(state.installed, { 'ts-jest': '29.4.15', typescript: '7.0.2', jest: '30.5.2' });
+  assert.equal(state.legacyPeerDeps, true);
+  assert.ok((await readBootstrapState(rootDir)).completed.includes('config-project'));
+
+  // A plain resume asks again too, as long as the conflict is undecided.
+  const resumed = cli();
+  assert.equal(resumed.status, 4, resumed.stdout);
+  assert.equal(lastLine(resumed), 'DECISION config-project');
+});
+
+test('CLI refuses --redecide once verify completed', async () => {
   await projectWithVersionConflict();
   assert.equal(cli('--version-decision', 'ts-jest>typescript=peer-compatible').status, 0);
   const result = cli('--redecide', 'ts-jest>typescript');
   assert.equal(result.status, 2);
-  assert.match(lastLine(result), /^INVALID ts-jest>typescript cannot be decided again: config-project completed and the versions are installed/);
+  assert.match(lastLine(result), /^INVALID ts-jest>typescript cannot be decided again: verify completed/);
   assert.deepEqual((await versionState()).decisions, { 'ts-jest>typescript': 'peer-compatible' });
+});
+
+// The version table of an installed project whose force-latest decision was cleared and answered
+// again with peer-compatible, and the registry the re-check of typescript 6.0.3 asks.
+async function redecidedProject() {
+  const resolved = { 'ts-jest': '29.4.15', typescript: '7.0.2', jest: '30.5.2' };
+  const conflict = {
+    kind: 'peer',
+    workspace: 'packages/shared',
+    package: 'ts-jest',
+    version: '29.4.15',
+    peer: 'typescript',
+    peerRange: '>=4.3 <7',
+    peerVersion: '7.0.2',
+    scaffold: [],
+    options: [
+      { id: 'peer-compatible', label: 'x', changes: { typescript: '6.0.3' } },
+      { id: 'force-latest', label: 'y', changes: {} },
+    ],
+  };
+  const state = {
+    scaffold: {},
+    targets: { 'packages/shared': ['ts-jest', 'typescript', 'jest'] },
+    resolved,
+    peers: { 'ts-jest@29.4.15': { typescript: '>=4.3 <7' }, 'typescript@6.0.3': {}, 'jest@30.5.2': {} },
+    conflicts: [conflict],
+    decisions: { 'ts-jest>typescript': 'peer-compatible' },
+    decided: { ...resolved, typescript: '6.0.3' },
+    verified: resolved,
+    installed: resolved,
+    legacyPeerDeps: true,
+  };
+  await mkdir(path.join(rootDir, '.claude/skills/.env'), { recursive: true });
+  await writeFile(path.join(rootDir, '.claude/skills/.env/version-check.json'), JSON.stringify(state));
+  await writeFile(path.join(rootDir, 'package.json'), JSON.stringify({ workspaces: ['packages/*'] }));
+  await mkdir(path.join(rootDir, 'packages/shared'), { recursive: true });
+  await writeFile(path.join(rootDir, 'packages/shared/package.json'), JSON.stringify({ devDependencies: { typescript: '^7.0.2', 'ts-jest': '^29.4.15' } }));
+  await writeFile(path.join(rootDir, '.npmrc'), 'engine-strict=true\nlegacy-peer-deps=true\n');
+  const view = async (spec, field) =>
+    spec === 'typescript@>=4.3 <7' && field === 'version' ? ['5.9.3', '6.0.2', '6.0.3'] : assert.fail(`unexpected ${spec} ${field}`);
+  return { state, view };
+}
+
+test('alignDecidedVersions brings an installed project in line with a changed decision', async () => {
+  const { view } = await redecidedProject();
+  const calls = [];
+  const run = async (argv, cwd) => calls.push([path.relative(rootDir, cwd), argv.join(' ')]);
+  const result = await alignDecidedVersions({ rootDir, completed: ['config-project', 'config-shared-package'], run, view });
+  assert.equal(result.status, 'aligned');
+  assert.deepEqual(calls, [['packages/shared', 'npm install -D typescript@6.0.3']]);
+  assert.equal(await readFile(path.join(rootDir, '.npmrc'), 'utf8'), 'engine-strict=true\n');
+  const state = await versionState();
+  assert.equal('installed' in state, false);
+  assert.equal('legacyPeerDeps' in state, false);
+
+  // Nothing left to align: no registry call, no install.
+  const offline = async () => assert.fail('nothing changed');
+  assert.equal((await alignDecidedVersions({ rootDir, completed: ['config-project'], run: offline, view: offline })).status, 'unchanged');
+});
+
+test('alignDecidedVersions stops for a decision while a conflict is undecided', async () => {
+  const { state } = await redecidedProject();
+  await writeFile(path.join(rootDir, '.claude/skills/.env/version-check.json'), JSON.stringify({ ...state, decisions: {} }));
+  const offline = async () => assert.fail('no check and no install while undecided');
+  const result = await alignDecidedVersions({ rootDir, completed: ['config-project'], run: offline, view: offline });
+  assert.equal(result.status, 'decision');
+  assert.deepEqual(result.conflicts.map((conflict) => conflict.package), ['ts-jest']);
+});
+
+test('alignDecidedVersions leaves the project alone before config-project completed', async () => {
+  await redecidedProject();
+  const offline = async () => assert.fail('config-project installs the versions itself');
+  assert.equal((await alignDecidedVersions({ rootDir, completed: [], run: offline, view: offline })).status, 'unchanged');
+  assert.equal((await versionState()).installed.typescript, '7.0.2');
 });
 
 test('CLI refuses --redecide of an unknown or undecided conflict', async () => {
   await projectWithVersionConflict();
-  for (const key of ['jest>typescript', 'ts-jest>typescript']) {
+  await writeFile(path.join(rootDir, '.claude/skills/.env/bootstrap-state.json'), JSON.stringify({ completed: [] }));
+  for (const [key, message] of [
+    ['jest>typescript', /^INVALID no version conflict "jest>typescript"/],
+    ['ts-jest>typescript', /^INVALID ts-jest>typescript is not decided/],
+  ]) {
     const result = cli('--redecide', key);
     assert.equal(result.status, 2, key);
-    assert.match(lastLine(result), /^INVALID /, key);
+    assert.match(lastLine(result), message, key);
   }
 });
 
