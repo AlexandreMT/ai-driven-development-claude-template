@@ -1,12 +1,9 @@
 import { ArrayField, ArrayFieldObjects, ObjectSchema, SchemaField, SchemaObject, ValueObjectClass } from './types';
 
-export function isValueObjectClass(value: unknown): value is ValueObjectClass<any> {
+export function isValueObjectClass(value: unknown): value is ValueObjectClass<unknown> {
   return (
     typeof value === 'function' ||
-    (typeof value === 'object' &&
-      value !== null &&
-      'tryCreate' in value &&
-      typeof (value as any).tryCreate === 'function')
+    (typeof value === 'object' && value !== null && 'tryCreate' in value && typeof value.tryCreate === 'function')
   );
 }
 
@@ -24,7 +21,7 @@ export function isObjectSchema(value: unknown): value is ObjectSchema {
   });
 }
 
-export function isSchemaObject(value: unknown): value is SchemaObject<any> {
+export function isSchemaObject(value: unknown): value is SchemaObject {
   if (typeof value !== 'object' || value === null) {
     return false;
   }
@@ -33,7 +30,7 @@ export function isSchemaObject(value: unknown): value is SchemaObject<any> {
     return false;
   }
 
-  const candidate = value as SchemaObject<any>;
+  const candidate = value as SchemaObject;
   return (
     isObjectSchema(candidate.fields) && typeof candidate.refine === 'function' && Array.isArray(candidate._refinements)
   );
@@ -45,7 +42,7 @@ export function isEmptyValue(value: unknown): boolean {
   return false;
 }
 
-export function isOptionalField(fieldDef: SchemaField<any, any>): boolean {
+export function isOptionalField(fieldDef: SchemaField<unknown>): boolean {
   if (typeof fieldDef === 'object' && 'array' in fieldDef) {
     return fieldDef.optional === true;
   }
@@ -61,11 +58,11 @@ export function isOptionalField(fieldDef: SchemaField<any, any>): boolean {
   return fieldDef.optional === true;
 }
 
-export function isArrayField(field: SchemaField<any, any>): field is ArrayField<any> {
+export function isArrayField(field: SchemaField<unknown>): field is ArrayField {
   return typeof field === 'object' && 'array' in field && field.array === true;
 }
 
-export function isArrayOfObjects(field: ArrayField<any>): field is ArrayFieldObjects<ObjectSchema> {
+export function isArrayOfObjects(field: ArrayField): field is ArrayFieldObjects<ObjectSchema> {
   const item = field.item;
 
   if (isValueObjectClass(item)) {
@@ -85,7 +82,7 @@ export function isArrayOfObjects(field: ArrayField<any>): field is ArrayFieldObj
   );
 }
 
-export function isObjectFieldOptional(fieldDef: SchemaField<any, any>): boolean {
+export function isObjectFieldOptional(fieldDef: SchemaField<unknown>): boolean {
   if (isSchemaObject(fieldDef)) {
     return false;
   }

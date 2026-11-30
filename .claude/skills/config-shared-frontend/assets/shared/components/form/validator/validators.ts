@@ -1,4 +1,4 @@
-import { ResolverResult } from 'react-hook-form';
+import { FieldErrors, ResolverResult } from 'react-hook-form';
 import { getErrorMessage, getMessage } from '../../../i18n';
 import {
   ArrayField,
@@ -8,8 +8,8 @@ import {
   Refinement,
   Schema,
   SchemaField,
-  SchemaObject,
-  VOResult,
+  ValueObjectClass,
+  ValueObjectConfig,
 } from './types';
 import {
   formatInvalidTypeError,
@@ -30,14 +30,14 @@ import {
 } from './type-guards';
 
 export interface ValidationContext {
-  errors: Record<string, any>;
-  processedValues: Record<string, any>;
+  errors: Record<string, unknown>;
+  processedValues: Record<string, unknown>;
 }
 
 export function validateSimpleField(
-  vo: { tryCreate(v: unknown, config?: any): VOResult<any> },
+  vo: ValueObjectClass<unknown>,
   fieldValue: unknown,
-  config: any,
+  config: ValueObjectConfig | undefined,
   context: ValidationContext,
   fieldName: string,
 ): boolean {
@@ -56,7 +56,7 @@ export function validateSimpleField(
 }
 
 export function validateArray(
-  fieldDef: ArrayField<any>,
+  fieldDef: ArrayField,
   fieldValue: unknown,
   context: ValidationContext,
   fieldName: string,
@@ -84,15 +84,15 @@ function validateObjectSchema(
   value: unknown,
   context: ValidationContext,
   path: string,
-  refinements?: Refinement<any>[],
-): { isValid: boolean; processedValue?: Record<string, any> } {
+  refinements?: Refinement<Record<string, unknown>>[],
+): { isValid: boolean; processedValue?: Record<string, unknown> } {
   if (typeof value !== 'object' || value === null) {
     context.errors[path] = formatInvalidTypeError(getMessage('INVALID_OBJECT'));
     return { isValid: false };
   }
 
-  const errors: Record<string, any> = {};
-  const processedValue: Record<string, any> = {};
+  const errors: Record<string, unknown> = {};
+  const processedValue: Record<string, unknown> = {};
   let hasErrors = false;
 
   for (const [fieldName, fieldDef] of Object.entries(schema)) {
@@ -151,7 +151,7 @@ function validateObjectSchema(
 }
 
 export function validateField(
-  fieldDef: SchemaField<any, any>,
+  fieldDef: SchemaField<unknown>,
   fieldValue: unknown,
   context: ValidationContext,
   fieldName: string,
@@ -190,8 +190,7 @@ export function validateField(
 
   // NOTE: handles SchemaObject defined via v.defineObject(...)
   if (isSchemaObject(fieldDef)) {
-    const schemaObject = fieldDef as SchemaObject<any>;
-    const result = validateObjectSchema(schemaObject.fields, fieldValue, context, fieldName, schemaObject._refinements);
+    const result = validateObjectSchema(fieldDef.fields, fieldValue, context, fieldName, fieldDef._refinements);
 
     if (result.isValid && result.processedValue) {
       context.processedValues[fieldName] = result.processedValue;
@@ -203,16 +202,16 @@ export function validateField(
 }
 
 export function validateArrayItems(
-  fieldDef: ArrayField<any>,
+  fieldDef: ArrayField,
   fieldValue: unknown[],
   context: ValidationContext,
   fieldName: string,
 ): boolean {
   const itemDef = fieldDef.item;
   const isObjectArray = isArrayOfObjects(fieldDef);
-  const itemErrors: Array<Record<string, any> | undefined> = [];
+  const itemErrors: unknown[] = [];
   let hasItemErrors = false;
-  const processedArray: any[] = [];
+  const processedArray: unknown[] = [];
 
   for (let index = 0; index < fieldValue.length; index++) {
     const item = fieldValue[index];
@@ -232,8 +231,8 @@ export function validateArrayItems(
       }
     } else {
       // NOTE: Validates a VO
-      const voItem = itemDef as ArrayFieldVO<any, any>['item'];
-      const voConfig = (fieldDef as ArrayFieldVO<any, any>).config;
+      const voItem = itemDef as ArrayFieldVO<unknown>['item'];
+      const voConfig = (fieldDef as ArrayFieldVO<unknown>).config;
       const result = voItem.tryCreate(item, voConfig);
 
       if (result.isFailure) {
@@ -262,7 +261,7 @@ export function createValidationResult<T extends Schema>(context: ValidationCont
 
   if (hasErrors) {
     return {
-      errors: context.errors,
+      errors: context.errors as FieldErrors<Infer<T>>,
       values: {} as Record<string, never>,
     };
   }

@@ -5,6 +5,7 @@ import {
   ObjectSchema,
   Schema,
   ValueObjectClass,
+  ValueObjectConfig,
   Infer,
   SchemaObject,
   Refinement,
@@ -34,7 +35,7 @@ export class Validator {
   }
 
   // INFO: Overload for optional: true
-  defineArray<T, Config extends Record<string, any> = any>(
+  defineArray<T, Config extends ValueObjectConfig = ValueObjectConfig>(
     item: ValueObjectClass<T, Config>,
     options: {
       optional: true;
@@ -45,7 +46,7 @@ export class Validator {
   ): ArrayFieldVO<T, Config> & { optional: true };
 
   // INFO: Overload for optional: false or undefined
-  defineArray<T, Config extends Record<string, any> = any>(
+  defineArray<T, Config extends ValueObjectConfig = ValueObjectConfig>(
     item: ValueObjectClass<T, Config>,
     options?: {
       optional?: false;
@@ -68,14 +69,14 @@ export class Validator {
   ): ArrayFieldObjects<T>;
 
   defineArray(
-    item: ValueObjectClass<any> | ObjectSchema,
+    item: ValueObjectClass<unknown> | ObjectSchema,
     options?: {
       optional?: boolean;
       min?: number;
       max?: number;
-      config?: any;
+      config?: ValueObjectConfig;
     },
-  ): ArrayFieldVO<any, any> | ArrayFieldObjects<ObjectSchema> {
+  ): ArrayFieldVO<unknown> | ArrayFieldObjects<ObjectSchema> {
     const base = {
       array: true as const,
       ...(options?.optional !== undefined && {

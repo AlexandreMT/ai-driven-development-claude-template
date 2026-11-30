@@ -1,9 +1,9 @@
 import { isValueObjectClass } from './type-guards';
-import { ObjectSchema, SchemaField, ValueObjectClass } from './types';
+import { ObjectSchema, SchemaField, ValueObjectClass, ValueObjectConfig } from './types';
 
-export function resolveField(fieldDef: SchemaField<any, any>): {
-  vo?: ValueObjectClass<any>;
-  config?: any;
+export function resolveField(fieldDef: SchemaField<unknown>): {
+  vo?: ValueObjectClass<unknown>;
+  config?: ValueObjectConfig;
   schema?: ObjectSchema;
 } {
   if (isValueObjectClass(fieldDef)) {
@@ -17,9 +17,9 @@ export function resolveField(fieldDef: SchemaField<any, any>): {
   return {};
 }
 
-export function resolveObjectField(fieldDef: SchemaField<any, any>): {
-  vo?: ValueObjectClass<any>;
-  config?: any;
+export function resolveObjectField(fieldDef: SchemaField<unknown>): {
+  vo?: ValueObjectClass<unknown>;
+  config?: ValueObjectConfig;
   schema?: ObjectSchema;
 } {
   return resolveField(fieldDef);
