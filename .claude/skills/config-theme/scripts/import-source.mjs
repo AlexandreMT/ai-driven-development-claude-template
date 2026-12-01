@@ -14,6 +14,12 @@ const SKIPPED_NAMES = new Set(['node_modules', '.git', '.DS_Store']);
 
 const toPosix = (value) => value.split(path.sep).join('/');
 
+// True when `child` is `parent` itself or somewhere below it.
+const isWithin = (parent, child) => {
+  const relative = path.relative(parent, child);
+  return !relative.startsWith('..') && !path.isAbsolute(relative);
+};
+
 // { status: 'imported' | 'already' | 'skipped', source, reason? }
 export async function importStyleSource({ rootDir }) {
   const { configPaths, raw } = await loadSkillConfig(rootDir);
@@ -32,10 +38,11 @@ export async function importStyleSource({ rootDir }) {
   }
 
   const designDir = path.join(rootDir, DESIGN_SYSTEM_DIR);
-  const inside = path.relative(designDir, resolved);
   let target;
-  if (inside && !inside.startsWith('..') && !path.isAbsolute(inside)) {
+  if (isWithin(designDir, resolved)) {
     target = resolved;
+  } else if (isWithin(resolved, designDir)) {
+    throw new Error(`${source} holds ${DESIGN_SYSTEM_DIR}, so it cannot be copied into it; point theme.source at the folder or file that has the style`);
   } else {
     target = path.join(designDir, path.basename(resolved));
     if (existsSync(target)) {
@@ -51,8 +58,8 @@ export async function importStyleSource({ rootDir }) {
   }
 
   const relative = toPosix(path.relative(rootDir, target));
-  const status = relative === source ? 'already' : 'imported';
-  if (status === 'imported') {
+  const status = target === resolved ? 'already' : 'imported';
+  if (relative !== source) {
     const next = { ...repo, defaults: { ...repo.defaults, theme: { ...theme, source: relative } } };
     await fs.writeFile(configPaths.repoConfigPath, `${JSON.stringify(next, null, 2)}\n`);
   }

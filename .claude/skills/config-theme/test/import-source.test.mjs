@@ -66,6 +66,41 @@ test('a URL, a missing path or the default theme imports nothing and leaves the 
   assert.ok(!existsSync(path.join(rootDir, '.docs')));
 });
 
+test('.docs/design-system itself is already in place: nothing is copied and theme.source stays', async () => {
+  const designDir = path.join(rootDir, '.docs/design-system');
+  await fs.mkdir(designDir, { recursive: true });
+  await fs.writeFile(path.join(designDir, 'tokens.css'), ':root { --primary: red; }');
+  const theme = { mode: 'source', source: '.docs/design-system' };
+  await writeConfig(theme);
+
+  assert.deepEqual(await importStyleSource({ rootDir }), { status: 'already', source: '.docs/design-system' });
+  assert.deepEqual(await fs.readdir(designDir), ['tokens.css']);
+  assert.deepEqual(await storedTheme(), theme);
+});
+
+test('a path inside .docs/design-system written another way is not copied, only normalized', async () => {
+  await fs.mkdir(path.join(rootDir, '.docs/design-system/brand'), { recursive: true });
+  for (const source of ['./.docs/design-system/', path.join(rootDir, '.docs/design-system/brand')]) {
+    await writeConfig({ mode: 'source', source });
+    const expected = source.endsWith('brand') ? '.docs/design-system/brand' : '.docs/design-system';
+
+    assert.deepEqual(await importStyleSource({ rootDir }), { status: 'already', source: expected });
+    assert.deepEqual(await storedTheme(), { mode: 'source', source: expected });
+  }
+  assert.deepEqual(await fs.readdir(path.join(rootDir, '.docs/design-system')), ['brand']);
+});
+
+test('a folder that holds .docs/design-system is refused instead of copied into itself', async () => {
+  await fs.mkdir(path.join(rootDir, '.docs/design-system'), { recursive: true });
+  for (const source of ['.docs', '.']) {
+    await writeConfig({ mode: 'source', source });
+
+    await assert.rejects(importStyleSource({ rootDir }), /holds \.docs\/design-system/);
+    assert.deepEqual(await storedTheme(), { mode: 'source', source });
+  }
+  assert.deepEqual(await fs.readdir(path.join(rootDir, '.docs/design-system')), []);
+});
+
 test('a different item already at the target is refused', async () => {
   const source = path.join(outsideDir, 'brand-style');
   await fs.mkdir(source);
