@@ -17,7 +17,7 @@ All UI text goes through message files (`apps/frontend/messages/<locale>.json`),
 
 ## Message keys
 
-Nested JSON with the namespaces `metadata`, `common`, `errors`, `landing`, `join`, `dashboard`, `shell`, `navigation` (`navigation.sections.main`, `navigation.items.<module-name>`) and `components.<camelCaseComponent>`. Code calls `useTranslations()` / `getTranslations()` without a namespace and uses full keys. `errors` holds UPPER_SNAKE keys only: every code the shared kernel emits (dotted codes such as `alias.invalid` become `ALIAS_INVALID`), every code the frontend validator uses, plus `DEFAULT_API_ERROR`, `UNKNOWN_ERROR_CODE` and `DB_ERROR`. A module that adds a navigation entry or error code adds its keys to every message file; `utils/message-files.mjs` (`setMessageIfMissing`) does it without overwriting.
+Nested JSON with the namespaces `metadata`, `common`, `errors`, `landing`, `signIn`, `dashboard`, `shell`, `navigation` (`navigation.sections.main`, `navigation.items.<module-name>`) and `components.<camelCaseComponent>`. Code calls `useTranslations()` / `getTranslations()` without a namespace and uses full keys. `errors` holds UPPER_SNAKE keys only: every code the shared kernel emits (dotted codes such as `alias.invalid` become `ALIAS_INVALID`), every code the frontend validator uses, plus `DEFAULT_API_ERROR`, `UNKNOWN_ERROR_CODE` and `DB_ERROR`. A module that adds a navigation entry or error code adds its keys to every message file; `utils/message-files.mjs` (`setMessageIfMissing`) does it without overwriting.
 
 ## Commands
 

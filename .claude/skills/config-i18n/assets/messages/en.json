@@ -17,7 +17,7 @@
     "openDashboard": "Open the dashboard",
     "goToSignIn": "Go to sign-in"
   },
-  "join": {
+  "signIn": {
     "title": "Sign in",
     "description": "The sign-in form is under construction.",
     "goToDashboard": "Go to the dashboard"

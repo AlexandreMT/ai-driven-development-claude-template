@@ -35,10 +35,10 @@ Pairs `<token>` / `<token>-foreground` are a surface and the text drawn on it; k
 
 | Token | Used by |
 |---|---|
-| `background` / `foreground` | Page body, landing and join pages, `AdminShell` content area and header, outline buttons, inputs, dialog and sheet overlays (`bg-background/80`). `foreground` is the default text and the inset highlight on cards. |
+| `background` / `foreground` | Page body, landing and sign-in pages, `AdminShell` content area and header, outline buttons, inputs, dialog and sheet overlays (`bg-background/80`). `foreground` is the default text and the inset highlight on cards. |
 | `card` / `card-foreground` | `Card`, `MetricCard`, the dashboard cards, `NavigationLinkCard`; `card` also separates pie-chart slices. |
 | `popover` / `popover-foreground` | `Popover`, `DropdownMenu`, chart tooltips. |
-| `primary` / `primary-foreground` | Default `Button`, `Badge`, checkbox and radio checked state, calendar selection, the app logo mark, and the soft glows on the landing page, join page, `AdminShell` and `MetricCard`. |
+| `primary` / `primary-foreground` | Default `Button`, `Badge`, checkbox and radio checked state, calendar selection, the app logo mark, and the soft glows on the landing page, sign-in page, `AdminShell` and `MetricCard`. |
 | `secondary` / `secondary-foreground` | Secondary `Button` and `Badge`. |
 | `muted` / `muted-foreground` | Quiet surfaces: list rows, empty states, icon tiles (`bg-muted/40`), skeletons, table row hover; secondary text: subtitles, hints, table headers, axis ticks, section labels. |
 | `accent` / `accent-foreground` | Hover and focus of ghost/outline buttons, menu items, combobox options, calendar days. |

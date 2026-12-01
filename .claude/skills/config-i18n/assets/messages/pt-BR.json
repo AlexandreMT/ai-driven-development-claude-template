@@ -17,7 +17,7 @@
     "openDashboard": "Acessar o dashboard",
     "goToSignIn": "Ir para autenticação"
   },
-  "join": {
+  "signIn": {
     "title": "Autenticação",
     "description": "Formulário de login em desenvolvimento.",
     "goToDashboard": "Ir para o dashboard"

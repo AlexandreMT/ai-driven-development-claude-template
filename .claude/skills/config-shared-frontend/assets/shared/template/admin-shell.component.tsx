@@ -38,7 +38,7 @@ export function AdminShell({
   userName: userNameProp,
   userEmail = 'user@example.com',
   userAvatarUrl,
-  profileHref = '/join/profile',
+  profileHref = '/profile',
   onLogout,
 }: AdminShellProps) {
   const router = useRouter();

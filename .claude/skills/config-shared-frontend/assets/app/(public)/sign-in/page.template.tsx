@@ -6,7 +6,7 @@ import { Button } from '@/shared/components/ui/button';
 import { Card } from '@/shared/components/ui/card';
 
 /**
- * Example authentication screen (route `/join`).
+ * Example authentication screen (route `/sign-in`).
  *
  * No form yet — only the screen skeleton with its navigation paths: back to
  * the landing page and on to the dashboard.
@@ -24,14 +24,14 @@ export default async function AuthPage() {
           <AppLogo size="lg" priority />
 
           <div className="space-y-1">
-            <h1 className="text-2xl font-semibold">{t('join.title')}</h1>
-            <p className="text-sm text-muted-foreground">{t('join.description')}</p>
+            <h1 className="text-2xl font-semibold">{t('signIn.title')}</h1>
+            <p className="text-sm text-muted-foreground">{t('signIn.description')}</p>
           </div>
 
           <div className="flex w-full flex-col gap-3">
             <Button asChild>
               <Link href="/dashboard">
-                {t('join.goToDashboard')}
+                {t('signIn.goToDashboard')}
                 <ArrowRight className="size-4" />
               </Link>
             </Button>

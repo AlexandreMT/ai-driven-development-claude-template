@@ -186,7 +186,7 @@ async function main() {
   // (`@/app/theme`) and NextIntlClientProvider around the app.
   copyTemplate(path.join(assets, 'app', 'layout.template.tsx'), path.join(appDir, 'layout.tsx'))
 
-  // Next.js routes — landing (root), join (public) and open dashboard (private).
+  // Next.js routes — landing (root), sign-in (public) and open dashboard (private).
   copyTemplate(path.join(assets, 'app', 'page.template.tsx'), path.join(appDir, 'page.tsx'))
   copyTemplate(
     path.join(assets, 'app', '(private)', 'layout.template.tsx'),
@@ -201,8 +201,8 @@ async function main() {
     path.join(appDir, '(private)', 'dashboard', 'page.tsx'),
   )
   copyTemplate(
-    path.join(assets, 'app', '(public)', 'join', 'page.template.tsx'),
-    path.join(appDir, '(public)', 'join', 'page.tsx'),
+    path.join(assets, 'app', '(public)', 'sign-in', 'page.template.tsx'),
+    path.join(appDir, '(public)', 'sign-in', 'page.tsx'),
   )
 
   run('npm run format')

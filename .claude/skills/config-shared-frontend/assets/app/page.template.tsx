@@ -24,7 +24,7 @@ export default async function LandingPage() {
           <div className="flex items-center gap-2">
             <LocaleSwitcher />
             <Button asChild variant="ghost">
-              <Link href="/join">{t('landing.signIn')}</Link>
+              <Link href="/sign-in">{t('landing.signIn')}</Link>
             </Button>
           </div>
         </header>
@@ -48,7 +48,7 @@ export default async function LandingPage() {
               </Link>
             </Button>
             <Button asChild size="lg" variant="outline">
-              <Link href="/join">
+              <Link href="/sign-in">
                 {t('landing.goToSignIn')}
                 <ArrowRight className="size-4" />
               </Link>

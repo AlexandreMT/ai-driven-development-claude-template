@@ -1,6 +1,6 @@
 ---
 name: config-shared-frontend
-description: Use when setting up or rebuilding the Next.js frontend shared layer (`src/shared/`: UI components, AdminShell, form validator, error-message helpers, language switcher), the root layout and the base routes (landing page, `(public)/join`, `(private)/dashboard` with the single navigation menu) in a frontend app of the monorepo. A new project gets it from `/new-project`.
+description: Use when setting up or rebuilding the Next.js frontend shared layer (`src/shared/`: UI components, AdminShell, form validator, error-message helpers, language switcher), the root layout and the base routes (landing page, `(public)/sign-in`, `(private)/dashboard` with the single navigation menu) in a frontend app of the monorepo. A new project gets it from `/new-project`.
 ---
 
 # Config Shared Frontend
@@ -41,14 +41,14 @@ The script **overwrites** `shared/`, `app/globals.css`, `app/layout.tsx`, `app/p
    ```bash
    ls {DEST}/src/shared/components/ui/sidebar-menu.component.tsx {DEST}/src/app/page.tsx \
       "{DEST}/src/app/(private)/layout.tsx" "{DEST}/src/app/(private)/dashboard/page.tsx" \
-      "{DEST}/src/app/(public)/layout.tsx" "{DEST}/src/app/(public)/join/page.tsx"
+      "{DEST}/src/app/(public)/layout.tsx" "{DEST}/src/app/(public)/sign-in/page.tsx"
    test ! -d {DEST}/src/shared/navigation && echo "OK: no shared/navigation"
    grep -q "NextIntlClientProvider" {DEST}/src/app/layout.tsx && echo "OK: root layout wires next-intl"
    ```
 
 5. **Report** to the user what was created and the next steps:
    1. Edit `NAVIGATION_SECTIONS` in `app/(private)/layout.tsx` for the real menu.
-   2. Implement the real form in `app/(public)/join/page.tsx`.
+   2. Implement the real form in `app/(public)/sign-in/page.tsx`.
    3. (Optional) Add an auth guard if private routes must be protected.
    4. Run `config-i18n` (message files, `@/i18n/*`) and `config-theme` (`@/app/theme`) if `/new-project` did not; the app does not build without them.
 
@@ -60,9 +60,9 @@ The script **overwrites** `shared/`, `app/globals.css`, `app/layout.tsx`, `app/p
 | `public/`                                   | `{DEST}/public/` (e.g. `illustrations/empty-dashboard-dark.svg`) |
 | `app/globals.template.css`                  | `app/globals.css`                   |
 | `app/layout.template.tsx`                   | `app/layout.tsx` (`<html lang>` from next-intl, `themeClassName`, `NextIntlClientProvider`, title from `metadata.title`) |
-| `app/page.template.tsx`                     | `app/page.tsx` (landing hero → `/join`, `/dashboard`) |
+| `app/page.template.tsx`                     | `app/page.tsx` (landing hero → `/sign-in`, `/dashboard`) |
 | `app/(public)/layout.template.tsx`          | `app/(public)/layout.tsx`           |
-| `app/(public)/join/page.template.tsx`       | `app/(public)/join/page.tsx` (example auth screen, no form) |
+| `app/(public)/sign-in/page.template.tsx`    | `app/(public)/sign-in/page.tsx` (example auth screen, no form) |
 | `app/(private)/layout.template.tsx`         | `app/(private)/layout.tsx` (`ShellProvider` + `AdminShell` + `NAVIGATION_SECTIONS`) |
 | `app/(private)/dashboard/page.template.tsx` | `app/(private)/dashboard/page.tsx`  |
 
