@@ -3,8 +3,9 @@
 /* theme:end */
 
 /* config-theme fills the block above with the theme tokens (`:root`) and their
-   Tailwind mappings (`@theme inline`). Keep project CSS outside the markers:
-   re-deriving the theme rewrites only what is between them. */
+   Tailwind mappings (`@theme inline`): re-deriving the theme rewrites only what
+   is between those markers. Project CSS goes in the project block at the end of
+   this file. */
 
 /* The `dark:` variant follows the `dark` class that `src/app/theme.ts` puts on
    <html> in a dark theme; a light theme never sets it. */
@@ -29,3 +30,10 @@ body {
   color: var(--foreground);
   font-family: var(--font-sans), Arial, Helvetica, sans-serif;
 }
+
+/* Project CSS (style-guide tokens on `:root` with their `@theme inline`
+   mappings, heading rules, `@utility` classes) goes between the project
+   markers. Re-running config-shared-frontend rewrites the rest of this file
+   from its template, but keeps this block and the theme block. */
+/* project:start */
+/* project:end */

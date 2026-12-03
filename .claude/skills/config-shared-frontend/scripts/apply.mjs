@@ -53,6 +53,28 @@ function copyTemplate(from, to) {
   fs.copyFileSync(from, to)
 }
 
+const THEME_BLOCK = /\/\* theme:start \*\/[\s\S]*?\/\* theme:end \*\//
+const PROJECT_BLOCK = /\/\* project:start \*\/[\s\S]*?\/\* project:end \*\//
+
+// globals.css comes from the template, but a re-run keeps what the project put into it:
+// the theme block config-theme filled and the project block (style-guide tokens, base
+// rules, utilities). Anything else in an existing file is replaced by the template.
+export function mergeGlobalsCss(template, existing) {
+  if (existing === undefined) return template
+  let css = template
+  for (const block of [THEME_BLOCK, PROJECT_BLOCK]) {
+    const kept = existing.match(block)
+    if (kept) css = css.replace(block, () => kept[0])
+  }
+  return css
+}
+
+function writeGlobalsCss(from, to) {
+  ensureDir(path.dirname(to))
+  const existing = fs.existsSync(to) ? fs.readFileSync(to, 'utf8') : undefined
+  fs.writeFileSync(to, mergeGlobalsCss(fs.readFileSync(from, 'utf8'), existing))
+}
+
 // ── Flexible target app resolution ───────────────────────────────────────────
 // The frontend app may be named `frontend`, `web` or anything else. Strategy:
 //   1. explicit name via argument: `apply.mjs <name>` or `--app=<name>`
@@ -180,7 +202,8 @@ async function main() {
   if (fs.existsSync(publicAssets)) copyDirContent(publicAssets, publicDir)
 
   // Design-system tokens (shared components use bg-card, text-muted-foreground, etc.).
-  copyTemplate(path.join(assets, 'app', 'globals.template.css'), path.join(appDir, 'globals.css'))
+  // An existing theme block and project block survive the rewrite.
+  writeGlobalsCss(path.join(assets, 'app', 'globals.template.css'), path.join(appDir, 'globals.css'))
 
   // Root layout: <html lang> from next-intl, the theme class from config-theme
   // (`@/app/theme`) and NextIntlClientProvider around the app.

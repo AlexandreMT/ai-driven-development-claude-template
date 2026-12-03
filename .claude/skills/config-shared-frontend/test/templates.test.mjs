@@ -4,7 +4,7 @@ import { dirname, join, resolve } from 'node:path';
 import test from 'node:test';
 import os from 'node:os';
 import { fileURLToPath } from 'node:url';
-import { FRONTEND_UI_PACKAGES, installFrontendPackages, renderAppName } from '../scripts/apply.mjs';
+import { FRONTEND_UI_PACKAGES, installFrontendPackages, mergeGlobalsCss, renderAppName } from '../scripts/apply.mjs';
 
 const skillDir = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const assetsDir = join(skillDir, 'assets');
@@ -96,6 +96,37 @@ test('the locale switcher hides itself with a single locale', async () => {
 test('APP_NAME survives quotes in the display name', () => {
   assert.equal(renderAppName("const APP_NAME = 'x';", "Café d'Ana"), 'const APP_NAME = "Café d\'Ana";');
   assert.equal(renderAppName("const APP_NAME = 'x';", 'A $& B'), 'const APP_NAME = "A $& B";');
+});
+
+const EMPTY_THEME_BLOCK = /\/\* theme:start \*\/\n\/\* theme:end \*\//;
+const EMPTY_PROJECT_BLOCK = /\/\* project:start \*\/\n\/\* project:end \*\//;
+const globalsTemplate = () => read(join(assetsDir, 'app', 'globals.template.css'));
+
+test('the globals template has an empty theme block and an empty project block', async () => {
+  const template = await globalsTemplate();
+  assert.match(template, EMPTY_THEME_BLOCK);
+  assert.match(template, EMPTY_PROJECT_BLOCK);
+});
+
+test('a re-run keeps the theme block and the project block of an existing globals.css', async () => {
+  const template = await globalsTemplate();
+  const theme = '/* theme:start */\n:root { --background: oklch(0.97 0.01 90); }\n/* theme:end */';
+  const project = '/* project:start */\n:root { --brand: oklch(0.36 0.12 20); }\n/* project:end */';
+  const existing = `@import "tailwindcss";\n${theme}\n.stale { color: red; }\n${project}\n`;
+  const merged = mergeGlobalsCss(template, existing);
+  assert.equal(merged, template.replace(EMPTY_THEME_BLOCK, theme).replace(EMPTY_PROJECT_BLOCK, project));
+  assert.doesNotMatch(merged, /\.stale/);
+});
+
+test('a new globals.css, or one without the blocks, is the template', async () => {
+  const template = await globalsTemplate();
+  assert.equal(mergeGlobalsCss(template, undefined), template);
+  assert.equal(mergeGlobalsCss(template, 'body { color: red; }\n'), template);
+});
+
+test('kept CSS is copied as it is, even with replacement patterns such as $&', async () => {
+  const project = '/* project:start */\n.a::after { content: "$&"; }\n/* project:end */';
+  assert.ok(mergeGlobalsCss(await globalsTemplate(), project).includes(project));
 });
 
 async function frontendFixture(frontendPackage) {
