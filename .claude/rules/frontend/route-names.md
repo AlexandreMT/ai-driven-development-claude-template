@@ -8,7 +8,7 @@ paths:
 
 # Frontend Routes Are English kebab-case Paths
 
-Every frontend URL is in English and kebab-case: the App Router folders under `apps/frontend/src/app`, every `href`, `redirect()` and `router.push()`, and the routes that mockups in `.docs/mockups` label on their screens. Only the visible text may be in Portuguese (it lives in `messages/<locale>.json`). Account routes use these names: sign in is `/sign-in` and sign up is `/sign-up`, not `/login`, `/register`, `/join`, or Portuguese words. URLs are code and must not depend on the UI language, which can change with next-intl while the route stays the same.
+Every frontend URL is in English and kebab-case: the App Router folders under `apps/frontend/src/app`, every `href`, `redirect()` and `router.push()`, and the routes that mockups in `.docs/mockups` label on their screens. Only the visible text may be in Portuguese (it lives in `messages/<locale>.json`). The auth routes use these names: sign in is `/sign-in` and sign up is `/sign-up`, not `/login`, `/register`, `/join`, or Portuguese words. URLs are code and must not depend on the UI language, which can change with next-intl while the route stays the same.
 
 ## Incorrect
 
