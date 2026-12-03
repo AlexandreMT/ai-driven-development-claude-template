@@ -22,12 +22,38 @@ const sharedFrontendAssets = path.resolve(skillDir, '..', 'config-shared-fronten
 const defaults = JSON.parse(await fs.readFile(defaultThemePath, 'utf8'));
 
 const COLOR_TOKENS = [
-  'background', 'foreground', 'card', 'card-foreground', 'popover', 'popover-foreground',
-  'primary', 'primary-foreground', 'secondary', 'secondary-foreground', 'muted', 'muted-foreground',
-  'accent', 'accent-foreground', 'destructive', 'destructive-foreground', 'border', 'input', 'ring',
-  'chart-1', 'chart-2', 'chart-3', 'chart-4', 'chart-5',
-  'sidebar', 'sidebar-foreground', 'sidebar-primary', 'sidebar-primary-foreground',
-  'sidebar-accent', 'sidebar-accent-foreground', 'sidebar-border', 'sidebar-ring',
+  'background',
+  'foreground',
+  'card',
+  'card-foreground',
+  'popover',
+  'popover-foreground',
+  'primary',
+  'primary-foreground',
+  'secondary',
+  'secondary-foreground',
+  'muted',
+  'muted-foreground',
+  'accent',
+  'accent-foreground',
+  'destructive',
+  'destructive-foreground',
+  'border',
+  'input',
+  'ring',
+  'chart-1',
+  'chart-2',
+  'chart-3',
+  'chart-4',
+  'chart-5',
+  'sidebar',
+  'sidebar-foreground',
+  'sidebar-primary',
+  'sidebar-primary-foreground',
+  'sidebar-accent',
+  'sidebar-accent-foreground',
+  'sidebar-border',
+  'sidebar-ring',
 ];
 const TAILWIND_PALETTES =
   'slate|gray|zinc|neutral|stone|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose|black|white';
@@ -130,7 +156,11 @@ test('the same family for sans and mono is imported once', () => {
 
 test('shared frontend assets use only contract tokens', async () => {
   for (const f of await listFiles(sharedFrontendAssets, /\.(tsx?|css)$/))
-    assert.doesNotMatch(await read(f), /\b(bg|text|border|from|to|via|ring|fill|stroke)-(zinc|black|white|rose|amber|emerald|slate|gray|neutral)\b|rgba\(/, f);
+    assert.doesNotMatch(
+      await read(f),
+      /\b(bg|text|border|from|to|via|ring|fill|stroke)-(zinc|black|white|rose|amber|emerald|slate|gray|neutral)\b|rgba\(/,
+      f,
+    );
 });
 
 test('shared frontend assets use no Tailwind palette color at all', async () => {
@@ -196,7 +226,7 @@ test('CLI fails clearly when globals.css is missing', async () => {
 });
 
 test('the re-derive command single-quotes the source, so no shell expands it', () => {
-  const doc = renderStyleSource({ source: "Bob's site $(touch x) `id` \"q\"", date: '2026-11-27', defaulted: [] });
+  const doc = renderStyleSource({ source: 'Bob\'s site $(touch x) `id` "q"', date: '2026-11-27', defaulted: [] });
   assert.match(doc, /--source 'Bob'\\''s site \$\(touch x\) `id` "q"'\n/);
 });
 
@@ -208,23 +238,82 @@ test('CLI reads the source text from --source-file', async () => {
   const sourceFile = path.join(rootDir, 'source.txt');
   await fs.writeFile(sourceFile, 'The "Brand" folder; $(whoami)\n');
   await runCli('node', [cliPath, '--theme', defaultThemePath, '--source-file', sourceFile], { cwd: rootDir });
-  assert.match(await read(path.join(rootDir, '.docs', 'design-system', 'style-source.md')), /- Source: The "Brand" folder; \$\(whoami\)\n/);
+  assert.match(
+    await read(path.join(rootDir, '.docs', 'design-system', 'style-source.md')),
+    /- Source: The "Brand" folder; \$\(whoami\)\n/,
+  );
   await assert.rejects(
-    runCli('node', [cliPath, '--theme', defaultThemePath, '--source-file', sourceFile, '--source', 'x'], { cwd: rootDir }),
+    runCli('node', [cliPath, '--theme', defaultThemePath, '--source-file', sourceFile, '--source', 'x'], {
+      cwd: rootDir,
+    }),
     (error) => /--source or --source-file, not both/.test(error.stderr),
   );
 });
 
 test('a non-variable family gets the weights the theme lists', () => {
-  const { theme, defaulted } = normalizeTheme({ fonts: { sans: 'Roboto', sansWeights: ['400', '700'], mono: 'Roboto Mono' } }, defaults);
+  const { theme, defaulted } = normalizeTheme(
+    { fonts: { sans: 'Roboto', sansWeights: ['400', '700'], mono: 'Roboto Mono' } },
+    defaults,
+  );
   assert.deepEqual(theme.fonts.sansWeights, ['400', '700']);
   assert.equal(defaulted.includes('fonts.sansWeights'), false);
   const module = renderThemeModule(theme);
-  assert.match(module, /const fontSans = Roboto\(\{ subsets: \['latin'\], weight: \['400', '700'\], variable: '--font-sans' \}\);/);
+  assert.match(
+    module,
+    /const fontSans = Roboto\(\{ subsets: \['latin'\], weight: \['400', '700'\], variable: '--font-sans' \}\);/,
+  );
   assert.match(module, /const fontMono = Roboto_Mono\(\{ subsets: \['latin'\], variable: '--font-mono' \}\);/);
 });
 
 test('font weights must be a list of weights like "400"', () => {
   assert.throws(() => normalizeTheme({ fonts: { monoWeights: '400' } }, defaults), /fonts\.monoWeights must be a list/);
-  assert.throws(() => normalizeTheme({ fonts: { monoWeights: ['bold'] } }, defaults), /fonts\.monoWeights must be a list/);
+  assert.throws(
+    () => normalizeTheme({ fonts: { monoWeights: ['bold'] } }, defaults),
+    /fonts\.monoWeights must be a list/,
+  );
+});
+
+test('without fonts.display the output is the same as before and nothing is defaulted for it', () => {
+  const { theme, defaulted } = normalizeTheme({ fonts: { sans: 'Karla' } }, defaults);
+  assert.equal(theme.fonts.display, undefined);
+  assert.ok(!defaulted.some((key) => key.startsWith('fonts.display')));
+  assert.doesNotMatch(renderThemeModule(theme), /fontDisplay|--font-display/);
+  assert.doesNotMatch(renderTokenBlock(theme), /--font-display/);
+});
+
+test('fonts.display adds a loader with styles and axes, its class and the Tailwind mapping', () => {
+  const { theme } = normalizeTheme(
+    { fonts: { sans: 'Karla', display: 'Fraunces', displayStyles: ['normal', 'italic'], displayAxes: ['opsz'] } },
+    defaults,
+  );
+  const module = renderThemeModule(theme);
+  assert.match(module, /import \{ Karla, Geist_Mono, Fraunces \} from 'next\/font\/google'/);
+  assert.match(
+    module,
+    /const fontDisplay = Fraunces\(\{ subsets: \['latin'\], style: \['normal', 'italic'\], axes: \['opsz'\], variable: '--font-display' \}\);/,
+  );
+  assert.match(
+    module,
+    /fontClassName = `\$\{fontSans\.variable\} \$\{fontMono\.variable\} \$\{fontDisplay\.variable\}`/,
+  );
+  assert.match(renderTokenBlock(theme), /--font-display: var\(--font-display\);/);
+});
+
+test('font styles and axes must be valid lists', () => {
+  assert.throws(
+    () => normalizeTheme({ fonts: { display: 'Fraunces', displayStyles: ['bold'] } }, defaults),
+    /fonts\.displayStyles/,
+  );
+  assert.throws(
+    () => normalizeTheme({ fonts: { display: 'Fraunces', displayAxes: [] } }, defaults),
+    /fonts\.displayAxes/,
+  );
+});
+
+test('a non-variable display family gets its weights', () => {
+  const { theme } = normalizeTheme(
+    { fonts: { display: 'Playfair Display SC', displayWeights: ['400', '700'] } },
+    defaults,
+  );
+  assert.match(renderThemeModule(theme), /Playfair_Display_SC\(\{ subsets: \['latin'\], weight: \['400', '700'\],/);
 });

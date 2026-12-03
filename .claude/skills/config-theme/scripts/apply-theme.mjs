@@ -4,6 +4,7 @@ import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { loadSkillConfig } from '../../utils/resolve-skill-config.mjs';
+import { formatWrittenFiles } from '../../utils/format-written-files.mjs';
 
 const skillDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const DEFAULT_THEME_PATH = path.join(skillDir, 'assets', 'default-theme.json');
@@ -44,7 +45,11 @@ export const COLOR_TOKENS = [
 ];
 const MODES = ['dark', 'light'];
 const FONT_ROLES = ['sans', 'mono'];
+// `display` is optional: it is never defaulted, and without it the theme has no display font.
+const OPTIONAL_FONT_ROLES = ['display'];
 const FONT_WEIGHT = /^[1-9]00$/;
+const FONT_STYLES = ['normal', 'italic'];
+const FONT_AXIS = /^[A-Za-z]{4}$/;
 const MARKER_START = '/* theme:start */';
 const MARKER_END = '/* theme:end */';
 const TAILWIND_IMPORT = '@import "tailwindcss";';
@@ -81,16 +86,29 @@ export function normalizeTheme(input, defaults) {
   const fonts = Object.fromEntries(
     FONT_ROLES.map((role) => [role, pick(`fonts.${role}`, fontsInput[role], defaults.fonts[role])]),
   );
-  for (const role of FONT_ROLES) fontImportName(fonts[role]);
+  if (isSet(fontsInput.display)) fonts.display = checkValue('fonts.display', fontsInput.display);
+  const roles = [...FONT_ROLES, ...OPTIONAL_FONT_ROLES].filter((role) => fonts[role] !== undefined);
+  for (const role of roles) fontImportName(fonts[role]);
   // A family that is not a variable font needs its weights (next/font fails the build without them).
-  for (const role of FONT_ROLES) {
-    const key = `${role}Weights`;
-    const weights = fontsInput[key];
-    if (weights === undefined) continue;
-    if (!Array.isArray(weights) || weights.length === 0 || !weights.every((weight) => typeof weight === 'string' && FONT_WEIGHT.test(weight))) {
-      throw new Error(`fonts.${key} must be a list of weights like ["400", "700"] (got ${JSON.stringify(weights)})`);
+  const lists = [
+    ['Weights', (value) => FONT_WEIGHT.test(value), 'weights like ["400", "700"]'],
+    ['Styles', (value) => FONT_STYLES.includes(value), 'styles from ["normal", "italic"]'],
+    ['Axes', (value) => FONT_AXIS.test(value), 'four-letter axes like ["opsz"]'],
+  ];
+  for (const role of roles) {
+    for (const [suffix, isValid, description] of lists) {
+      const key = `${role}${suffix}`;
+      const list = fontsInput[key];
+      if (list === undefined) continue;
+      if (
+        !Array.isArray(list) ||
+        list.length === 0 ||
+        !list.every((item) => typeof item === 'string' && isValid(item))
+      ) {
+        throw new Error(`fonts.${key} must be a list of ${description} (got ${JSON.stringify(list)})`);
+      }
+      fonts[key] = list;
     }
-    fonts[key] = weights;
   }
 
   const radius = pick('radius', source.radius, defaults.radius);
@@ -127,6 +145,7 @@ export function renderTokenBlock(theme) {
     // makes font-sans/font-mono use var(--font-sans) directly.
     '  --font-sans: var(--font-sans);',
     '  --font-mono: var(--font-mono);',
+    ...(theme.fonts.display ? ['  --font-display: var(--font-display);'] : []),
     '}',
     MARKER_END,
   ].join('\n');
@@ -159,21 +178,25 @@ export function fontImportName(family) {
 
 /** `src/app/theme.ts`: the font loaders and the class the root layout puts on `<html>`. */
 export function renderThemeModule(theme) {
-  const sans = fontImportName(theme.fonts.sans);
-  const mono = fontImportName(theme.fonts.mono);
-  const imports = [...new Set([sans, mono])].join(', ');
+  const roles = [...FONT_ROLES, ...OPTIONAL_FONT_ROLES].filter((role) => theme.fonts[role] !== undefined);
+  const imports = [...new Set(roles.map((role) => fontImportName(theme.fonts[role])))].join(', ');
   const themeClassName = theme.mode === 'dark' ? `'dark ' + fontClassName` : 'fontClassName';
 
-  const weight = (weights) => (weights ? ` weight: [${weights.map((value) => `'${value}'`).join(', ')}],` : '');
+  const list = (name, values) => (values ? ` ${name}: [${values.map((value) => `'${value}'`).join(', ')}],` : '');
+  const loader = (role) => {
+    const { fonts } = theme;
+    const options = `subsets: ['latin'],${list('weight', fonts[`${role}Weights`])}${list('style', fonts[`${role}Styles`])}${list('axes', fonts[`${role}Axes`])}`;
+    return `const font${role[0].toUpperCase()}${role.slice(1)} = ${fontImportName(fonts[role])}({ ${options} variable: '--font-${role}' });`;
+  };
+  const classes = roles.map((role) => `\${font${role[0].toUpperCase()}${role.slice(1)}.variable}`).join(' ');
 
   return [
     '// Written by config-theme (.claude/skills/config-theme): re-run it instead of editing this file.',
     `import { ${imports} } from 'next/font/google';`,
     '',
-    `const fontSans = ${sans}({ subsets: ['latin'],${weight(theme.fonts.sansWeights)} variable: '--font-sans' });`,
-    `const fontMono = ${mono}({ subsets: ['latin'],${weight(theme.fonts.monoWeights)} variable: '--font-mono' });`,
+    ...roles.map(loader),
     '',
-    'const fontClassName = `${fontSans.variable} ${fontMono.variable}`;',
+    `const fontClassName = \`${classes}\`;`,
     '',
     `export const themeClassName = ${themeClassName};`,
     '',
@@ -184,7 +207,8 @@ export function renderThemeModule(theme) {
 const shellQuote = (text) => `'${String(text).replace(/'/g, "'\\''")}'`;
 
 export function renderStyleSource({ source, date, defaulted }) {
-  const kept = defaulted.length > 0 ? defaulted.map((key) => `- \`${key}\``) : ['- none: every token came from the source'];
+  const kept =
+    defaulted.length > 0 ? defaulted.map((key) => `- \`${key}\``) : ['- none: every token came from the source'];
   return [
     '# Style source',
     '',
@@ -238,23 +262,33 @@ export async function applyTheme({ rootDir, themePath, source }) {
   }
 
   await fs.writeFile(globalsPath, replaceTokenBlock(css, renderTokenBlock(theme)));
-  await fs.writeFile(path.join(appDir, 'theme.ts'), renderThemeModule(theme));
+  const themeModulePath = path.join(appDir, 'theme.ts');
+  await fs.writeFile(themeModulePath, renderThemeModule(theme));
+  // A loader with styles and axes outgrows printWidth; keep the generated file as `npm run format` leaves it.
+  formatWrittenFiles(rootDir, [themeModulePath]);
 
   if (source !== undefined) {
     const date = new Date().toISOString().slice(0, 10);
     await fs.mkdir(path.join(rootDir, '.docs', 'design-system'), { recursive: true });
-    await fs.writeFile(path.join(rootDir, '.docs', 'design-system', 'style-source.md'), renderStyleSource({ source, date, defaulted }));
+    await fs.writeFile(
+      path.join(rootDir, '.docs', 'design-system', 'style-source.md'),
+      renderStyleSource({ source, date, defaulted }),
+    );
   }
 
   return { theme, defaulted, appDir };
 }
 
 async function main() {
-  const { values } = parseArgs({ options: { theme: { type: 'string' }, source: { type: 'string' }, 'source-file': { type: 'string' } } });
+  const { values } = parseArgs({
+    options: { theme: { type: 'string' }, source: { type: 'string' }, 'source-file': { type: 'string' } },
+  });
   if (!values.theme) throw new Error('usage: apply-theme.mjs --theme <file> [--source <text> | --source-file <file>]');
-  if (values.source !== undefined && values['source-file'] !== undefined) throw new Error('pass --source or --source-file, not both');
+  if (values.source !== undefined && values['source-file'] !== undefined)
+    throw new Error('pass --source or --source-file, not both');
   // --source-file keeps free text out of the shell: the agent writes it with its Write tool.
-  const rawSource = values['source-file'] !== undefined ? await fs.readFile(values['source-file'], 'utf8') : values.source;
+  const rawSource =
+    values['source-file'] !== undefined ? await fs.readFile(values['source-file'], 'utf8') : values.source;
   const source = rawSource?.trim();
   if (source === '') throw new Error('the theme source must not be empty');
 
@@ -262,7 +296,9 @@ async function main() {
   const { theme, defaulted, appDir } = await applyTheme({ rootDir, themePath: values.theme, source });
 
   const relativeAppDir = path.relative(rootDir, appDir);
-  console.log(`[config-theme] ${theme.mode} theme written to ${relativeAppDir}/globals.css and ${relativeAppDir}/theme.ts`);
+  console.log(
+    `[config-theme] ${theme.mode} theme written to ${relativeAppDir}/globals.css and ${relativeAppDir}/theme.ts`,
+  );
   console.log(
     defaulted.length > 0
       ? `[config-theme] kept the kit default for: ${defaulted.join(', ')}`

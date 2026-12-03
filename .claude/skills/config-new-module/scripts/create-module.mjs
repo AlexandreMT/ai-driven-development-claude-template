@@ -9,10 +9,13 @@ import { createSkillRunLogger } from '../../utils/skill-run-log.mjs';
 import { createSkillRunOps } from '../../utils/skill-run-ops.mjs';
 import { moduleTestDependencies } from './module-test-dependencies.mjs';
 import { projectRange } from '../../utils/version-check.mjs';
+import { formatWrittenFiles } from '../../utils/format-written-files.mjs';
 import { renderBackendModuleFiles } from './backend-module.mjs';
 import { addNavigationEntry, renderDashboardComponent, resolveMenuIcon, writeNavigationMessages } from './navigation.mjs';
 
 let activeRunOps = null;
+// Every file this run writes, formatted with the project's Prettier at the end.
+const writtenFiles = [];
 
 function usage() {
   console.log(`Usage:
@@ -136,6 +139,7 @@ async function writeFile(filePath, content) {
     ensureNewline: false,
     markRiskOnOverwrite: true,
   });
+  writtenFiles.push(filePath);
 }
 
 function stringifyJson(obj) {
@@ -500,6 +504,10 @@ export * from "./pages/dashboard.page";
       logger,
       label: 'Frontend package',
     });
+
+    if (formatWrittenFiles(rootDir, writtenFiles).length > 0) {
+      logger.step('Generated files formatted with the project Prettier.');
+    }
 
     console.log(`Created domain module at: ${targetDir}`);
     console.log(`Package name: ${packageName}`);
